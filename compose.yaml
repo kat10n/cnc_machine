@@ -1,3 +1,5 @@
+name: cnc-assistant
+
 services:
   api:
     build:
@@ -5,6 +7,8 @@ services:
       dockerfile: api/Dockerfile
     environment:
       CNC_ALLOW_FIXTURES: "${CNC_ALLOW_FIXTURES:-0}"
+      YANDEX_API_KEY: "${YANDEX_API_KEY:-}"
+      YANDEX_FOLDER_ID: "${YANDEX_FOLDER_ID:-}"
     ports:
       - "${CNC_BIND_ADDRESS:-127.0.0.1}:${CNC_API_PORT:-8000}:8000"
     volumes:

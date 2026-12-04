@@ -73,6 +73,11 @@ class APIContractTests(unittest.TestCase):
                     self.assertIn("U03", {rule["rule_id"] for rule in result["rules"]["rules"]})
                     self.assertEqual("A04", next(rule for rule in result["rules"]["rules"]
                                                  if rule["rule_id"] == "U03")["source"]["file_id"])
+                    answer = restarted.post(url + "/rule-questions", json={
+                        "question": "Как проверить доступность станка?", "method": "search"})
+                    self.assertEqual(200, answer.status_code, answer.text)
+                    self.assertEqual(["U03"], [rule["rule_id"] for rule in
+                                                answer.json()["question_answer"]["matches"]])
                     route = {row["operation"]["operation_code"]: row for row in result["operations"]}
                     pocket = route["OP30"]["operation"]
                     self.assertEqual(machine, pocket["workstation_id"])
