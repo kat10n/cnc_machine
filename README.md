@@ -11,7 +11,6 @@
 Из корня репозитория, Python 3.11 или новее:
 
 ```bash
-cd cnc-assistant
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[geometry]'
@@ -25,10 +24,10 @@ python -m unittest discover -s tests -v
 
 ## Реальные входы команды № 4
 
-Если у вас уже есть распакованный комплект, передайте его путь через `--data`. В этой рабочей папке из каталога `cnc-assistant` комплект организаторов можно распаковать так:
+Если у вас уже есть распакованный комплект, передайте его путь через `--data`. В общей рабочей папке из корня репозитория комплект организаторов можно распаковать так:
 
 ```bash
-python -m zipfile -e "../Модели-20261204T141147Z-1-001/Модели/Копия 04_Komanda_4.zip" local-data/team4
+python -m zipfile -e "../context/Т1_ЧПУ/Модели/Копия 04_Komanda_4.zip" local-data/team4
 python -m cnc_team init --data local-data/team4 --part NP-04 --revision training-v1 --out runs/np04-01
 python -m cnc_team validate geometry in runs/np04-01/geometry-in.json
 ```
