@@ -1,7 +1,7 @@
 """Выбор рабочего места для операции по A05 и прогнозу на момент запуска."""
 from typing import Literal, NamedTuple
 
-from ..contracts import Issue, RouteInput, SourceRef
+from ..contracts import Issue, RouteInput, SourceRef, StationCandidate
 from ._operation_checks import _capacity_issue, _ids, _position_issue, _role
 
 
@@ -42,7 +42,8 @@ def _score(value: float) -> str:
 
 
 def choose_station(request: RouteInput, operation: dict, machines: dict, feature_ids: tuple[str, ...],
-                   *, excluded: set[str], previous_station: str | None = None
+                   *, excluded: set[str], previous_station: str | None = None,
+                   decisions: list[StationCandidate] | None = None
                    ) -> tuple[str, str, tuple[SourceRef, ...]]:
     code = operation["operation_id"]
     role = _role(operation)
@@ -59,17 +60,34 @@ def choose_station(request: RouteInput, operation: dict, machines: dict, feature
     reasons = []
     needs_attention = []
     forecast_stations = []
+
+    def reject(station, code, message, source, risk=None, *, include_in_rationale=True):
+        if include_in_rationale:
+            reasons.append(f"{station}: {message}")
+        if decisions is not None:
+            decisions.append(StationCandidate(workstation_id=station, status="rejected",
+                                              code=code, message=message, source=source, risk=risk))
+
+    if uses_forecast and decisions is not None:
+        for station in sorted(risks.keys() - set(candidates)):
+            reject(station, "OPERATION_UNSUPPORTED", "Станок не указан для этой операции в A05.",
+                   operation_ref, include_in_rationale=False)
     for station in candidates:
-        refs.append(SourceRef(file_id=request.equipment_file, locator=station))
+        station_ref = SourceRef(file_id=request.equipment_file, locator=station)
+        forecast_ref = SourceRef(file_id="forecast-01-out", locator=f"risks/{station}")
+        refs.append(station_ref)
         if station in request.unavailable_machine_ids:
-            reasons.append(f"{station} исключён изменением условий цеха")
+            source = request.unavailability_sources.get(station, station_ref)
+            reject(station, "SHOP_UNAVAILABLE", "исключён изменением условий цеха", source)
+            if source != station_ref:
+                refs.append(source)
             continue
         if station in excluded:
-            reasons.append(f"{station} исключён по замечанию к назначению")
+            reject(station, "REVIEW_REJECTED", "исключён по замечанию к назначению", station_ref)
             continue
         issue = _technical_issue(request, machines.get(station), station, code, role, feature_ids)
         if issue:
-            reasons.append(f"{station}: {issue.message}")
+            reject(station, issue.code, issue.message, issue.source)
             if issue.code == "CATALOG_DATA":
                 needs_attention.append(issue.source)
             continue
@@ -80,15 +98,18 @@ def choose_station(request: RouteInput, operation: dict, machines: dict, feature
         forecast_stations.append(station)
         risk = risks.get(station)
         if risk is None or risk.status == "insufficient_data":
-            reasons.append(f"{station}: " + (risk.reason if risk is not None else "нет оценки риска"))
+            reject(station, "RISK_UNAVAILABLE", risk.reason if risk is not None else "нет оценки риска",
+                   forecast_ref)
             needs_attention.append(SourceRef(file_id="A08", locator=station))
         elif risk.status == "active_failure":
-            reasons.append(f"{station}: действующий отказ")
+            reject(station, "ACTIVE_FAILURE", "действующий отказ", forecast_ref)
         elif limit is None:
-            reasons.append(f"{station}: для индекса {_score(risk.probability)} не задан порог")
+            reject(station, "RISK_THRESHOLD_MISSING", f"для индекса {_score(risk.probability)} не задан порог",
+                   forecast_ref, risk.probability)
             needs_attention.append(SourceRef(file_id="forecast-01-out", locator="alert_threshold"))
         elif risk.probability >= limit:
-            reasons.append(f"{station}: индекс {_score(risk.probability)} достиг порога {_score(limit)}")
+            reject(station, "RISK_TOO_HIGH", f"индекс {_score(risk.probability)} достиг порога {_score(limit)}",
+                   forecast_ref, risk.probability)
             needs_attention.append(SourceRef(file_id="forecast-01-out", locator=f"risks/{station}"))
         else:
             ranked.append((risk.probability, station))
@@ -111,6 +132,14 @@ def choose_station(request: RouteInput, operation: dict, machines: dict, feature
             source=operation_ref))
 
     _, selected = min(ranked, key=lambda item: (item[0], item[1] != previous_station, item[1]))
+    if decisions is not None:
+        for value, station in ranked:
+            accepted = station == selected
+            decisions.append(StationCandidate(
+                workstation_id=station, status="selected" if accepted else "alternative",
+                code="SELECTED" if accepted else "FEASIBLE_ALTERNATIVE",
+                message="Рабочее место выбрано." if accepted else "Допустимый вариант.",
+                source=operation_ref, risk=value if uses_forecast else None))
     rationale = f"Для {code} выбрано рабочее место {selected} по справочникам A05."
     if uses_forecast:
         scores = ", ".join(f"{station} — {_score(value)}" for value, station in ranked)

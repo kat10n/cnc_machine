@@ -1,0 +1,28 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      CNC_ALLOW_FIXTURES: "${CNC_ALLOW_FIXTURES:-0}"
+    ports:
+      - "${CNC_BIND_ADDRESS:-127.0.0.1}:${CNC_API_PORT:-8000}:8000"
+    volumes:
+      - pipeline-data:/data
+    init: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  pipeline:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    volumes:
+      - pipeline-data:/data
+    init: true
+
+volumes:
+  pipeline-data:

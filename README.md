@@ -1,10 +1,50 @@
 # Каркас рабочего места технолога ЧПУ
 
-Здесь команда № 4 разрабатывает шесть агентов. Для каждого уже есть рабочая сигнатура, формат JSON и отдельный Python-файл. Начните с [таблицы входов и выходов](docs/agents.md). За поля отвечает [contracts.py](cnc_team/contracts.py), за передачу результатов и возврат операций — [pipeline.py](cnc_team/pipeline.py).
+Здесь команда № 4 разрабатывает шесть агентов. Для каждого уже есть рабочая сигнатура, формат JSON и отдельный Python-файл. Начните с [таблицы входов и выходов](docs/agents.md). За поля отвечает [contracts.py](worker/cnc_team/contracts.py), за передачу результатов и возврат операций — [pipeline.py](worker/cnc_team/pipeline.py).
 
-**Уже работает** импорт комплекта участника, подготовка входов 1/2/6, проверка контрактов, регистрация в PostgreSQL и учебный обмен всех шести ролей. Агент 3 самостоятельно строит маршрут по элементам детали, назначает станки и учитывает замечания агента 4. Агент 4 проверяет предложенный маршрут, подбирает оснастку и режимы по A05/A06 и составляет план контроля. Агент 5 выпускает редактируемые карты Word по согласованному JSON и формам A07 из комплекта участника. Рабочие модули и точки подключения находятся в [agents](cnc_team/agents). Действующий экспериментальный прогнозатор есть в прежнем прототипе команды. Его подключение к новому интерфейсу — задача разработчика роли 6. Агент 2 читает STEP через Open CASCADE и связывает найденные поверхности с A02. Для роли 1 выбран GigaChat.
+**Уже работает** импорт комплекта участника, подготовка входов 1/2/6, проверка контрактов, регистрация в PostgreSQL и учебный обмен всех шести ролей. Агент 3 самостоятельно строит маршрут по элементам детали, назначает станки и учитывает замечания агента 4. Агент 4 проверяет предложенный маршрут, подбирает оснастку и режимы по A05/A06 и составляет план контроля. Агент 5 выпускает редактируемые карты Word по согласованному JSON и формам A07 из комплекта участника. Рабочие модули и точки подключения находятся в [agents](worker/cnc_team/agents). Действующий экспериментальный прогнозатор есть в прежнем прототипе команды. Его подключение к новому интерфейсу — задача разработчика роли 6. Агент 2 читает STEP через Open CASCADE и связывает найденные поверхности с A02. Для роли 1 выбран GigaChat.
 
 Для параллельной работы команды используйте [задание разработчикам приложения](docs/app-handoff.md) и [решения по бэкенду](docs/backend.md). Фактическое состояние по критериям жюри и инженерный разбор NP-04 собраны в [сверке с ТЗ](docs/case-audit.md).
+
+## Запуск API и пайплайна через Compose
+
+`api` принимает ZIP и файл изменения, возвращает статус, результат и карты. `pipeline` вызывает агенты и публикует комплект. Именованный том `pipeline-data` хранит SQLite с очередью, снимки входов и результат каждого UUID. Оба контейнера рассчитаны на один хост. Воркер запускается в одном экземпляре.
+
+```bash
+docker compose up --build -d
+docker compose logs -f pipeline
+```
+
+Откройте OpenAPI на `http://localhost:8000/docs`. Для учебного прогона включите `CNC_ALLOW_FIXTURES=1` в окружении Compose или в локальном `.env` перед запуском. В этом режиме вызовы 1 и 6 получают проверенные учебные ответы из примера NP-04, роли 2–5 работают по загруженному комплекту. Живой режим требует реализации ролей 1 и 6 и сообщает `AGENT_NOT_CONFIGURED`, если они отсутствуют.
+
+```bash
+curl -F 'part_id=NP-04' -F 'revision=training-v1' -F 'mode=fixture' \
+  -F 'bundle=@Копия 04_Komanda_4.zip' http://127.0.0.1:8000/api/v1/runs
+```
+
+| HTTP | Результат |
+|---|---|
+| `POST /api/v1/runs` | Принимает `bundle`, `part_id`, `revision` и опциональный `mode`. Возвращает `202` и `Location`. |
+| `GET /api/v1/runs` | История с параметрами `limit` и `offset`. |
+| `GET /api/v1/runs/{id}` | Статус и причина при завершении. |
+| `GET /api/v1/runs/{id}/result` | Утверждённый маршрут, детали операций, требования, контроль, прогноз и опись файлов либо диагностика остановки. |
+| `POST /api/v1/runs/{id}/recalculations` | Принимает файл `change` в формате CSV с колонками `machine_id,available` и создаёт дочерний UUID. Значение `no` исключает станок, `yes` снимает прежнее исключение и возвращает к доступности по каталогу A05. Момент прогноза наследуется. |
+| `GET /api/v1/runs/{id}/comparison` | Сравнивает дочерний маршрут с родительским по `op_uid`. Возвращает изменение доступности, причины и затронутые документы. При блокировке возвращает замечания. |
+| `GET /api/v1/runs/{id}/artifacts/{artifact_id}` | Скачивает файл из описи агента 5 указанного запуска. |
+| `GET /api/v1/runs/{id}/sources/{file_id}` | Возвращает исходный файл из снимка по ID, например A02. |
+
+Для обоих POST можно отправить заголовок `Idempotency-Key`. Повтор с тем же содержимым возвращает прежний UUID, повтор с другим содержимым — `409`. Статус `completed` появляется после публикации комплекта. При закрытии и повторном открытии клиента запросите тот же UUID. При пересоздании контейнеров данные сохранятся в именованном томе. Для доступа с другого компьютера задайте IP сетевого интерфейса хоста через `CNC_BIND_ADDRESS` и откройте нужный порт в защищённой сети стенда.
+
+### Проверки без Docker
+
+```bash
+python -m pip install -e './worker[geometry]' -r api/requirements.txt httpx
+export CNC_TEAM_DATA="/путь/к/Копия 04_Komanda_4.zip"
+python -m unittest discover -s worker/tests -v
+python -m unittest api.test_api -v
+```
+
+HTTP-тест со STEP использует исходный ZIP. На PowerShell установите путь через `$env:CNC_TEAM_DATA = '...'`. Тесты PostgreSQL требуют отдельной тестовой базы.
 
 ## Запуск для разработчика
 
@@ -13,11 +53,11 @@
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[geometry]'
+python -m pip install -e './worker[geometry]'
 python -m cnc_team example --out runs/example-01
 python -m cnc_team validate review in runs/example-01/04-review-attempt-01-in.json
 python -m cnc_team schemas --out runs/schemas-v1
-python -m unittest discover -s tests -v
+python -m unittest discover -s worker/tests -v
 ```
 
 В `runs/example-01` появятся 16 сообщений с синтетической геометрией и прогнозами. Откройте `04-review-attempt-01-out.json`: у OP60 отсутствует предварительное сверление OP50. В следующем `03-route-attempt-02-in.json` планировщик получает замечание и предыдущее назначение. В `05-export-in.json` есть исправленный маршрут, проверенный переход, требование RQ-25 и средство INS-04. Пути результатов в ответе агента 5 — учебные идентификаторы. Этот сценарий проверяет обмен без GPU, СУБД или заводских данных. Для повторного примера выберите новую выходную папку.
@@ -36,10 +76,10 @@ python -m cnc_team validate geometry in runs/np04-01/geometry-in.json
 
 ## Из настоящего STEP в ОК технического контроля
 
-В окружении Python 3.11–3.14 установите пакет проекта с опцией `geometry` по команде выше. В неё входит вычислительное ядро Open CASCADE без визуализатора. После установки зависимостей расчёт работает локально на CPU. Из `cnc-assistant` с распакованным комплектом команды 4 выполните:
+В окружении Python 3.11–3.14 установите пакет проекта с опцией `geometry` по команде выше. В неё входит вычислительное ядро Open CASCADE без визуализатора. После установки зависимостей расчёт работает локально на CPU. Из корня репозитория с распакованным комплектом команды 4 выполните:
 
 ```bash
-python -m cnc_team route-export --read-step --run examples/np04-route --data local-data/team4 --request examples/np04-route/03-route-in.json --out runs/np04-step-cards
+python -m cnc_team route-export --read-step --run worker/examples/np04-route --data local-data/team4 --request worker/examples/np04-route/03-route-in.json --out runs/np04-step-cards
 ```
 
 С `--read-step` агент 2 получает байты A01/A02 из реестра и проверяет их SHA-256. Даже если в запросе агента 3 есть старое поле `geometry`, оно заменяется результатом вычисления. Поле можно удалить перед запуском. В учебном примере остаются подготовленные правила и прогноз. Затем агенты 3, 4 и 5 рассчитывают маршрут, переходы и формы. Для повтора укажите новый `--out`.
@@ -55,22 +95,22 @@ python -m cnc_team route-export --read-step --run examples/np04-route --data loc
 Для работы связки 3 → 4 → 5 после импорта достаточно геометрии, требований, правил и прогноза. Из каталога проекта выполните
 
 ```bash
-python -m cnc_team route-export --run examples/np04-route --data local-data/team4 --request examples/np04-route/03-route-in.json --out runs/plan-01
+python -m cnc_team route-export --run worker/examples/np04-route --data local-data/team4 --request worker/examples/np04-route/03-route-in.json --out runs/plan-01
 ```
 
-Маршрут и вердикт проверки появятся в `trace/`, карта с переходами к ОК — в `route.docx`. Повторите команду с `--unavailable M01` в новом выходном каталоге, чтобы посмотреть пересчёт при недоступном станке. [Входы и сценарии для защиты](examples/np04-route/README.md)
+Маршрут и вердикт проверки появятся в `trace/`, карта с переходами к ОК — в `route.docx`. Повторите команду с `--unavailable M01` в новом выходном каталоге, чтобы посмотреть пересчёт при недоступном станке. [Входы и сценарии для защиты](worker/examples/np04-route/README.md)
 
 ## Выпуск карт из готового JSON
 
 После установки проекта и распаковки комплекта команды 4 выполните из этой папки:
 
 ```bash
-python -m cnc_team agent export --run examples/np04 --data local-data/team4 --request examples/np04/05-export-in.json --out runs/np04-repeat
+python -m cnc_team agent export --run worker/examples/np04 --data local-data/team4 --request worker/examples/np04/05-export-in.json --out runs/np04-repeat
 ```
 
-Откройте `route.docx` в папке результата. Номера карт в последней графе ведут к файлам операций. Для H04 проследите цепочку 060 → 070 → 100. Переносите папку целиком, чтобы работали относительные ссылки. Для следующего выпуска укажите новую папку. Учебный маршрут и статус согласования подготовлены вручную. [Состав и происхождение данных примера](examples/np04/README.md)
+Откройте `route.docx` в папке результата. Номера карт в последней графе ведут к файлам операций. Для H04 проследите цепочку 060 → 070 → 100. Переносите папку целиком, чтобы работали относительные ссылки. Для следующего выпуска укажите новую папку. Учебный маршрут и статус согласования подготовлены вручную. [Состав и происхождение данных примера](worker/examples/np04/README.md)
 
-Для проверки экспорта с исходными формами запустите `CNC_TEAM_DATA=local-data/team4 python -m unittest discover -s tests -p test_export.py -v`. Переменная принимает путь к распакованному комплекту или ZIP команды 4.
+Для проверки экспорта с исходными формами запустите `CNC_TEAM_DATA=local-data/team4 python -m unittest discover -s worker/tests -p test_export.py -v`. Переменная принимает путь к распакованному комплекту или ZIP команды 4.
 
 ## Перенос на другие детали
 
@@ -86,12 +126,12 @@ python -m cnc_team.evaluate_parts --archives "../Модели-20261204T141147Z-1
 
 | Роль | Где писать | Первый независимый результат |
 |---|---|---|
-| 1. Правила | [rules.py](cnc_team/agents/rules.py) | Из A04 получить через GigaChat-20B-A3B-instruct правило U03. Проверить ID и дословную выдержку по документу. |
-| 2. Геометрия | [geometry.py](cnc_team/agents/geometry.py) | Из STEP получить габариты детали и H04 по форме, оси и сквозности. Связать с требованиями A02. |
-| 6. Риск | [forecast.py](cnc_team/agents/forecast.py) | Подключить имеющийся прогноз по A08/A09. Вернуть по одному риску с горизонтом 24 ч для M01/M02/M03 на заданное время. |
-| 3. Маршрут | [route.py](cnc_team/agents/route.py) | Принять результаты трёх ролей, выбрать применимое рабочее место и расположить OP50 перед OP60. Обработать возврат от агента 4. |
-| 4. Проверка | [review.py](cnc_team/agents/review.py) | На готовом входном JSON обнаружить пропуск OP50 для H04. На исправленном проверить инструмент, режим, установ и контроль. |
-| 5. Документы | [export.py](cnc_team/agents/export.py) | По готовому одобренному JSON выпустить карты A07 с номерами операций, сводки и вопросы. Вернуть ссылки на записанные файлы. |
+| 1. Правила | [rules.py](worker/cnc_team/agents/rules.py) | Из A04 получить через GigaChat-20B-A3B-instruct правило U03. Проверить ID и дословную выдержку по документу. |
+| 2. Геометрия | [geometry.py](worker/cnc_team/agents/geometry.py) | Из STEP получить габариты детали и H04 по форме, оси и сквозности. Связать с требованиями A02. |
+| 6. Риск | [forecast.py](worker/cnc_team/agents/forecast.py) | Подключить имеющийся прогноз по A08/A09. Вернуть по одному риску с горизонтом 24 ч для M01/M02/M03 на заданное время. |
+| 3. Маршрут | [route.py](worker/cnc_team/agents/route.py) | Принять результаты трёх ролей, выбрать применимое рабочее место и расположить OP50 перед OP60. Обработать возврат от агента 4. |
+| 4. Проверка | [review.py](worker/cnc_team/agents/review.py) | На готовом входном JSON обнаружить пропуск OP50 для H04. На исправленном проверить инструмент, режим, установ и контроль. |
+| 5. Документы | [export.py](worker/cnc_team/agents/export.py) | По готовому одобренному JSON выпустить карты A07 с номерами операций, сводки и вопросы. Вернуть ссылки на записанные файлы. |
 
 **Как начать свою роль.** Возьмите из `runs/example-01` файл с именем вашей роли и суффиксом `-in.json`. В тесте загрузите его через `ReviewInput.model_validate_json(...)` или класс своей роли. Код роли получает один такой объект и именованный параметр `files`: `files.read("A05_02")` возвращает байты таблицы из зарегистрированного комплекта и сверяет хеш. Для изолированного теста передайте свой набор тестовых ресурсов. Верните свой класс ответа с исходным `request.context`. Отдельный JSON можно сверить командой `validate <роль> out <файл>`. На уровне Python названия полей, статус и ссылки на связанные записи проверяются строже, чем одной лишь JSON Schema.
 
@@ -101,10 +141,10 @@ python -m cnc_team.evaluate_parts --archives "../Модели-20261204T141147Z-1
 python -m cnc_team agent geometry --run runs/np04-01 --data local-data/team4 --request runs/np04-01/geometry-in.json --out runs/geometry-01
 ```
 
-**Запуск агентов 4 и 5 на полном маршруте NP-04.** После распаковки участнического комплекта используйте учебное назначение рабочих мест и отдельный прогноз. Переходы и план измерений рассчитает агент 4. [Состав примера и разбор H04](examples/np04-review/README.md)
+**Запуск агентов 4 и 5 на полном маршруте NP-04.** После распаковки участнического комплекта используйте учебное назначение рабочих мест и отдельный прогноз. Переходы и план измерений рассчитает агент 4. [Состав примера и разбор H04](worker/examples/np04-review/README.md)
 
 ```bash
-python -m cnc_team review-export --run examples/np04-review --data local-data/team4 --request examples/np04-review/04-review-in.json --forecast examples/np04-review/06-forecast-out.json --out runs/np04-review-repeat
+python -m cnc_team review-export --run worker/examples/np04-review --data local-data/team4 --request worker/examples/np04-review/04-review-in.json --forecast worker/examples/np04-review/06-forecast-out.json --out runs/np04-review-repeat
 ```
 
 Чтобы вызвать только агента 4, используйте `python -m cnc_team agent review` с теми же `--run`, `--data` и `--request` и новой папкой в `--out`. Для тестов на одном диаметре H04 команда `example --from-run` создаёт входы с пометкой `fixture_fragment`. По умолчанию проверяется вся деталь.
@@ -116,8 +156,8 @@ python -m cnc_team review-export --run examples/np04-review --data local-data/te
 Локальные JSON позволяют работать независимо. Общая БД регистрирует тот же запуск транзакцией. Для неё нужны доступная база, `psql`, адрес подключения в переменной `CNC_DATABASE_URL` и дополнительный пакет:
 
 ```bash
-python -m pip install -e '.[postgres]'
-psql "$CNC_DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/001_initial.sql
+python -m pip install -e './worker[postgres]'
+psql "$CNC_DATABASE_URL" -v ON_ERROR_STOP=1 -f worker/sql/001_initial.sql
 python -m cnc_team register --run runs/np04-01
 ```
 

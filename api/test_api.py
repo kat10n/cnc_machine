@@ -1,0 +1,100 @@
+"""Проверки HTTP-контракта и сквозной обработки NP-04."""
+from io import BytesIO
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from docx import Document
+from fastapi.testclient import TestClient
+
+from cnc_team.worker import process_next
+from cnc_team.run_store import RunStore
+from api.main import create_app
+
+
+FIXTURE = Path(__file__).resolve().parents[1] / "worker/examples/np04-route"
+PREFIX = "/api/v1/runs"
+
+
+class APIContractTests(unittest.TestCase):
+    def test_queue_deduplication_and_invalid_archive(self):
+        with TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp))) as client:
+            fields = {"part_id": "NP-04", "revision": "test"}
+            files = {"bundle": ("input.zip", b"PK\x05\x06")}
+            headers = {"Idempotency-Key": "one-request"}
+            first = client.post(PREFIX, data=fields, files=files, headers=headers)
+            self.assertEqual(202, first.status_code)
+            link = first.headers["location"]
+            replay = client.post(PREFIX, data=fields, files=files, headers=headers)
+            self.assertEqual(link, replay.headers["location"])
+            conflict = client.post(PREFIX, data={**fields, "revision": "other"}, files=files, headers=headers)
+            self.assertEqual(409, conflict.status_code)
+            self.assertEqual(409, client.get(link + "/result").status_code)
+            bad = client.post(PREFIX, data=fields, files={"bundle": ("file.txt", b"no zip")})
+            self.assertEqual(422, bad.status_code)
+
+    def test_worker_rejects_archive_traversal(self):
+        archive = BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr("../escaped.txt", "outside snapshot")
+        with TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp))) as client:
+            response = client.post(PREFIX, data={"part_id": "NP-04", "revision": "test"},
+                                   files={"bundle": ("invalid.zip", archive.getvalue())})
+            self.assertEqual(202, response.status_code)
+            self.assertTrue(process_next(RunStore(Path(tmp)), FIXTURE))
+            status = client.get(response.headers["location"]).json()
+            self.assertEqual(("failed", "INVALID_DATA"), (status["status"], status["error_code"]))
+            self.assertFalse(any(Path(tmp).rglob("escaped.txt")))
+
+    @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA"), "Нужен ZIP NP-04 из комплекта участника")
+    def test_real_step_word_and_recalculation_survive_api_restart(self):
+        archive = Path(os.environ["CNC_TEAM_DATA"]).read_bytes()
+        change = b"machine_id,available,scenario,note\nM01,no,REPLAY,Test\n"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = RunStore(root)
+            with TestClient(create_app(root, allow_fixtures=True)) as client:
+                first = client.post(PREFIX, data={"part_id": "NP-04", "revision": "training", "mode": "fixture"},
+                                    files={"bundle": ("NP-04.zip", archive)})
+                self.assertEqual(202, first.status_code, first.text)
+                self.assertTrue(process_next(store, FIXTURE))
+                base = first.headers["location"]
+                second = client.post(base + "/recalculations", files={"change": ("A10_03.csv", change)})
+                self.assertEqual(202, second.status_code, second.text)
+                self.assertTrue(process_next(store, FIXTURE))
+                child = second.headers["location"]
+
+            with TestClient(create_app(root)) as restarted:
+                for url, machine in ((base, "M01"), (child, "M02")):
+                    result = restarted.get(url + "/result").json()
+                    self.assertEqual("completed", result["run"]["status"], result)
+                    route = {row["operation"]["operation_code"]: row for row in result["operations"]}
+                    pocket = route["OP30"]["operation"]
+                    self.assertEqual(machine, pocket["workstation_id"])
+                    m03 = next(row for row in pocket["candidates"] if row["workstation_id"] == "M03")
+                    self.assertEqual(("OPERATION_UNSUPPORTED", None), (m03["code"], m03["risk"]))
+                    detail = route["OP60"]
+                    check = next(row for row in detail["inspections"] if row["requirement_id"] == "RQ-25")
+                    self.assertEqual((10.0, 10.015, "INS-04", "Подлежит измерению"),
+                                     (check["lower"], check["upper"], check["instrument_id"], check["conclusion"]))
+                    card = next(doc for doc in detail["documents"] if doc["kind"] == "inspection_card")
+                    downloaded = restarted.get(url + "/artifacts/" + card["artifact_id"])
+                    self.assertEqual(200, downloaded.status_code)
+                    word = Document(BytesIO(downloaded.content))
+                    row = next(r for r in word.tables[0].rows if "RQ-25" in r.cells[1].text)
+                    self.assertEqual("10,000–10,015 мм", row.cells[2].text)
+                    self.assertIn("INS-04", row.cells[3].text)
+                    self.assertEqual("Подлежит измерению", row.cells[4].text)
+                    self.assertIn(b"RQ-25", restarted.get(url + "/sources/A02").content)
+                diff = restarted.get(child + "/comparison").json()
+                pocket = next(row for row in diff["changes"]
+                              if row["after"] and row["after"]["operation"]["operation_code"] == "OP30")
+                self.assertEqual(pocket["before"]["operation"]["op_uid"], pocket["after"]["operation"]["op_uid"])
+                self.assertIn("M01", pocket["reason"])
+                self.assertEqual({"M01": False}, diff["availability_changes"])
+                excluded = next(row for row in pocket["after"]["operation"]["candidates"]
+                                if row["workstation_id"] == "M01")
+                self.assertEqual("SHOP_UNAVAILABLE", excluded["code"])
+                self.assertEqual(change, restarted.get(child + "/sources/" + excluded["source"]["file_id"]).content)
