@@ -83,6 +83,7 @@ def run_pipeline(
     forecast_input: c.ForecastInput,
     *,
     unavailable_machine_ids: tuple[str, ...] = (),
+    unavailability_sources: dict[str, c.SourceRef] | None = None,
     max_attempts: int = 3,
     requirement_scope: c.RequirementScope = "whole_part",
     observe: Observer | None = None,
@@ -104,7 +105,8 @@ def run_pipeline(
 
     plan = c.RouteInput(context=context, job=rules_input.job, rules=rules, geometry=geometry,
                         forecast=forecast, equipment_file="A05_01", operations_file="A05_02",
-                        unavailable_machine_ids=unavailable_machine_ids)
+                        unavailable_machine_ids=unavailable_machine_ids,
+                        unavailability_sources=unavailability_sources or {})
     return run_route_pipeline(agents, plan, max_attempts=max_attempts, requirement_scope=requirement_scope,
                               forms_file=rules_input.forms_file, observe=observe)
 

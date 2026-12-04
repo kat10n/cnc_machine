@@ -64,11 +64,22 @@ class Job(Record):
     source: SourceRef
 
 
+class StationCandidate(Record):
+    workstation_id: Text
+    status: Literal["selected", "alternative", "rejected"]
+    code: Text
+    message: Text
+    source: SourceRef
+    risk: Probability | None = None
+
+
 class Issue(Record):
     code: Text
     message: Text
     source: SourceRef
     operation_number: Text | None = None
+    op_uid: Text | None = None
+    candidates: tuple[StationCandidate, ...] = ()
 
 
 RuleQuestionMethod = Literal["search", "alice"]
@@ -280,6 +291,8 @@ class Operation(Record):
     depends_on: tuple[Text, ...] = ()
     setup_min_per_batch: Annotated[float, Field(ge=0)] | None = None
     piece_min: Annotated[float, Field(ge=0)] | None = None
+    op_uid: Text | None = None
+    candidates: tuple[StationCandidate, ...] = ()
 
 
 class RejectedAssignment(Record):
@@ -299,6 +312,7 @@ class RouteInput(Message):
     resources_file: Text = "A06_01"
     rejected_assignments: tuple[RejectedAssignment, ...] = ()
     unavailable_machine_ids: tuple[Text, ...] = ()
+    unavailability_sources: dict[Text, SourceRef] = Field(default_factory=dict)
     previous_operations: tuple[Operation, ...] = ()
     feedback: tuple[Issue, ...] = ()
 
@@ -325,10 +339,15 @@ class RouteOutput(Message):
         if self.status != "proposed" and not self.issues:
             raise ValueError("A blocked route or request for an engineer needs an issue")
         seen: set[str] = set()
+        uids: set[str] = set()
         for op in self.operations:
             if op.number in seen or not set(op.depends_on) <= seen:
                 raise ValueError(f"{op.number}: duplicate number or invalid predecessor")
             seen.add(op.number)
+            if op.op_uid is not None:
+                if op.op_uid in uids:
+                    raise ValueError(f"{op.number}: duplicate op_uid")
+                uids.add(op.op_uid)
         return self
 
 

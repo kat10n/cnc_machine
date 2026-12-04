@@ -1,6 +1,8 @@
 """Агент 3. Проектирование маршрута по геометрии детали и условиям учебного цеха."""
 from collections import defaultdict, deque
 from decimal import Decimal, InvalidOperation
+import json
+from uuid import NAMESPACE_OID, uuid5
 
 from ..catalogs import read_table
 from ..contracts import Issue, Operation, RouteInput, RouteOutput, SourceRef
@@ -64,6 +66,20 @@ def _numbers(steps, previous) -> list[str]:
     return numbers
 
 
+def _uids(part_id: str, steps: list[PlanStep]) -> list[str]:
+    identities = [(step.code, sorted(step.feature_ids), step.setup) for step in steps]
+    occurrences = defaultdict(int)
+    result = []
+    for i, identity in enumerate(identities):
+        if not identity[1]:
+            identity = (identity, identities[i - 1] if i else None,
+                        identities[i + 1] if i + 1 < len(identities) else None)
+        key = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+        occurrences[key] += 1
+        result.append(str(uuid5(NAMESPACE_OID, f"{part_id}/{key}/{occurrences[key]}")))
+    return result
+
+
 def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
     """Построить предложение с основаниями назначений либо назвать препятствия."""
     if request.rules.requires_engineering_review:
@@ -104,12 +120,16 @@ def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
 
     def assign(step, preceding):
         key = step.code, tuple(sorted(step.feature_ids))
+        decisions = []
         try:
-            return choose_station(request, operations[step.code], machines, step.feature_ids,
-                                  excluded=rejected[key], previous_station=preceding)
+            choice = choose_station(request, operations[step.code], machines, step.feature_ids,
+                                    excluded=rejected[key], previous_station=preceding, decisions=decisions)
+            return (*choice, tuple(decisions))
         except StationProblem as exc:
             old = previous.get(key)
-            problems.append(exc.issue.model_copy(update={"operation_number": old.number if old else None}))
+            problems.append(exc.issue.model_copy(update={"operation_number": old.number if old else None,
+                                                        "op_uid": old.op_uid if old else None,
+                                                        "candidates": tuple(decisions)}))
             statuses.add(exc.status)
             return None
 
@@ -120,7 +140,7 @@ def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
         selected = assign(step, last_station)
         if selected is None:
             continue
-        station, why, refs = selected
+        station, why, refs, decisions = selected
         if last_station is not None and last_station != station:
             if len(transport) != 1:
                 status = "needs_engineer" if transport else "blocked"
@@ -134,17 +154,20 @@ def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
                 move_choice = assign(movement, last_station)
                 if move_choice is not None:
                     sequence.append((movement, *move_choice))
-        sequence.append((step, station, why, refs))
+        sequence.append((step, station, why, refs, decisions))
         last_station = station
     if problems:
         return RouteOutput(context=request.context, status="blocked" if "blocked" in statuses else "needs_engineer",
                            operations=(), issues=tuple(problems))
 
-    numbers = _numbers([item[0] for item in sequence], request.previous_operations)
+    planned_steps = [item[0] for item in sequence]
+    numbers = _numbers(planned_steps, request.previous_operations)
+    uids = _uids(request.context.part_id, planned_steps)
     route = []
-    for i, (step, station, reason, refs) in enumerate(sequence):
+    for i, (step, station, reason, refs, decisions) in enumerate(sequence):
         row = operations[step.code]
         route.append(Operation(number=numbers[i], operation_code=step.code, workstation_id=station,
+                               op_uid=uids[i], candidates=decisions,
                                feature_ids=step.feature_ids, setup=step.setup, rationale=f"{step.rationale} {reason}",
                                sources=tuple(dict.fromkeys((*step.sources, *refs))),
                                depends_on=(numbers[i - 1],) if i else (),

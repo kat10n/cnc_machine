@@ -209,5 +209,7 @@ def run_example(
             "Выпуск карт, CAD и ML здесь не выполняются.\n",
             encoding="utf-8",
         )
-        bundle.replace(out)
+        if out.exists():
+            out.rmdir()
+        bundle.rename(out)
     return result.export
