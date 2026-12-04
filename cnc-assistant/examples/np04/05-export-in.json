@@ -1,0 +1,2221 @@
+{
+  "context": {
+    "purpose": "fixture",
+    "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+    "part_id": "NP-04",
+    "revision": "training-v1",
+    "as_of": "2026-11-28T09:00:00+03:00",
+    "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+    "parent_run_id": null
+  },
+  "job": {
+    "material": "EN AW-6082 T6",
+    "stock_mm": [
+      114.0,
+      74.0,
+      19.0
+    ],
+    "lot_size": 24,
+    "source": {
+      "file_id": "A03",
+      "locator": "Производственное задание"
+    }
+  },
+  "rules": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": null
+    },
+    "extractor_version": "Ручная подборка из A04 для примера",
+    "rules": [
+      {
+        "rule_id": "N01",
+        "quote": "МК отражает технологическую последовательность работ",
+        "applies_to": "Состав комплекта документов",
+        "source": {
+          "file_id": "A04",
+          "locator": "N01"
+        }
+      },
+      {
+        "rule_id": "N02",
+        "quote": "При оформлении МК сведите сведения об операции, рабочем месте, оборудовании и нормах в последовательность, соответствующую её выполнению",
+        "applies_to": "Маршрутная карта",
+        "source": {
+          "file_id": "A04",
+          "locator": "N02"
+        }
+      },
+      {
+        "rule_id": "N03",
+        "quote": "В ОК обработки резанием задайте переходы, оснастку и режимы",
+        "applies_to": "Операционные карты обработки",
+        "source": {
+          "file_id": "A04",
+          "locator": "N03"
+        }
+      },
+      {
+        "rule_id": "N04",
+        "quote": "В ОК технического контроля зафиксируйте объект контроля, проверяемый параметр, средство измерений, способ и заключение",
+        "applies_to": "Операционная карта контроля",
+        "source": {
+          "file_id": "A04",
+          "locator": "N04"
+        }
+      },
+      {
+        "rule_id": "N06",
+        "quote": "Отдельно опишите, как на конкретном установе придано положение заготовке",
+        "applies_to": "Базирование на установах",
+        "source": {
+          "file_id": "A04",
+          "locator": "N06"
+        }
+      },
+      {
+        "rule_id": "U01",
+        "quote": "Файл STEP задаёт номинальную геометрию. Таблица A02 задаёт предельные отклонения, требования к состоянию поверхностей и контролю. Начало координат привязано к плоскостям A (z=0), B (x=0), C (y=0). В таблице точки и оси заданы в миллиметрах.",
+        "applies_to": "Связь модели и требований",
+        "source": {
+          "file_id": "A04",
+          "locator": "U01"
+        }
+      },
+      {
+        "rule_id": "U02",
+        "quote": "Предельные размеры получаются прибавлением отклонений к номиналу.",
+        "applies_to": "Пересчёт предельных размеров",
+        "source": {
+          "file_id": "A04",
+          "locator": "U02"
+        }
+      },
+      {
+        "rule_id": "U03",
+        "quote": "Сначала проверяйте доступность станка и технологическую возможность операции, затем сравнивайте риск отказа среди применимых вариантов.",
+        "applies_to": "Выбор оборудования и ресурсов",
+        "source": {
+          "file_id": "A04",
+          "locator": "U03"
+        }
+      },
+      {
+        "rule_id": "U04",
+        "quote": "Самостоятельный технический контроль описывается отдельно.",
+        "applies_to": "Связь карт по номеру операции",
+        "source": {
+          "file_id": "A04",
+          "locator": "U04"
+        }
+      },
+      {
+        "rule_id": "U05",
+        "quote": "Нормы и режимы в справочниках предназначены для моделирования на хакатоне. Утверждение документации, физическая обработка и выдача управляющей программы выполняются вне данного задания.",
+        "applies_to": "Статус учебных норм",
+        "source": {
+          "file_id": "A04",
+          "locator": "U05"
+        }
+      },
+      {
+        "rule_id": "U08",
+        "quote": "A09 содержит интервалы событий. FAILURE — отказ. PLANNED_MAINT — плановое обслуживание. OTHER_STOP — прочая остановка. Метка для момента t равна 1, если новое событие FAILURE началось в интервале (t, t + 24 ч]. Точки с уже активным отказом исключите из такого расчёта.",
+        "applies_to": "Цель прогноза на 24 часа",
+        "source": {
+          "file_id": "A04",
+          "locator": "U08"
+        }
+      },
+      {
+        "rule_id": "U09",
+        "quote": "Для обучения берите ранние примеры, для проверки — более поздние.",
+        "applies_to": "Отложенная проверка прогноза",
+        "source": {
+          "file_id": "A04",
+          "locator": "U09"
+        }
+      }
+    ],
+    "questions": []
+  },
+  "geometry": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": null
+    },
+    "bounds_mm": [
+      110.0,
+      70.0,
+      15.0
+    ],
+    "features": [
+      {
+        "feature_id": "E01",
+        "kind": "Наружный габарит",
+        "side": "Готовая деталь",
+        "source": {
+          "file_id": "A01",
+          "locator": "тело #15, крайние координаты вершин"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": [
+          110.0,
+          70.0,
+          15.0
+        ]
+      },
+      {
+        "feature_id": "A",
+        "kind": "Базовая плоскость",
+        "side": "Нижняя, z = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #789, плоскость #72"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "B",
+        "kind": "Базовая плоскость",
+        "side": "Боковая, x = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #17, плоскость #32"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "C",
+        "kind": "Базовая плоскость",
+        "side": "Боковая, y = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #137, плоскость #44"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "P01",
+        "kind": "Карман с плоским дном и углами R5",
+        "side": "Открыт сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "дно #1504, стенки #1049, #1225, #1274, #1423 и четыре дуги R5"
+        },
+        "center_mm": [
+          56.0,
+          35.0,
+          9.0
+        ],
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": 6.0,
+        "through": false,
+        "dimensions_mm": [
+          50.0,
+          24.0
+        ]
+      },
+      {
+        "feature_id": "S01",
+        "kind": "Продольный уступ",
+        "side": "Сверху от торца Xmax",
+        "source": {
+          "file_id": "A01",
+          "locator": "плоскость уступа #961 и стенка #988"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": 3.0,
+        "through": null,
+        "dimensions_mm": [
+          7.0,
+          70.0
+        ]
+      },
+      {
+        "feature_id": "H01",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #995, цилиндр #340"
+        },
+        "center_mm": [
+          17.0,
+          12.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H02",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1022, цилиндр #375"
+        },
+        "center_mm": [
+          93.0,
+          12.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H03",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1450, цилиндр #648"
+        },
+        "center_mm": [
+          17.0,
+          58.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H04",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1477, цилиндр #683"
+        },
+        "center_mm": [
+          93.0,
+          58.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 10.0,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      }
+    ],
+    "requirements": [
+      {
+        "requirement_id": "RQ-01",
+        "feature_id": "A",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-01"
+        },
+        "nominal": "A",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-02",
+        "feature_id": "B",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-02"
+        },
+        "nominal": "B",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-03",
+        "feature_id": "C",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-03"
+        },
+        "nominal": "C",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-04",
+        "feature_id": "A",
+        "parameter": "Плоскостность макс",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-04"
+        },
+        "nominal": 0.1,
+        "lower": null,
+        "upper": 0.1,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-05",
+        "feature_id": "A",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-05"
+        },
+        "nominal": 3.2,
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-06",
+        "feature_id": "E01",
+        "parameter": "Габарит X",
+        "instrument_id": "INS-01",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-06"
+        },
+        "nominal": 110.0,
+        "lower": 109.85,
+        "upper": 110.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-07",
+        "feature_id": "E01",
+        "parameter": "Габарит Y",
+        "instrument_id": "INS-01",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-07"
+        },
+        "nominal": 70.0,
+        "lower": 69.85,
+        "upper": 70.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-08",
+        "feature_id": "E01",
+        "parameter": "Толщина Z",
+        "instrument_id": "INS-02",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-08"
+        },
+        "nominal": 15.0,
+        "lower": 14.9,
+        "upper": 15.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-09",
+        "feature_id": "P01",
+        "parameter": "Ширина X",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-09"
+        },
+        "nominal": 50.0,
+        "lower": 49.9,
+        "upper": 50.1,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-10",
+        "feature_id": "P01",
+        "parameter": "Длина Y",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-10"
+        },
+        "nominal": 24.0,
+        "lower": 23.9,
+        "upper": 24.1,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-11",
+        "feature_id": "P01",
+        "parameter": "Глубина от верха",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-11"
+        },
+        "nominal": 6.0,
+        "lower": 5.9,
+        "upper": 6.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-12",
+        "feature_id": "P01",
+        "parameter": "X центра",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-12"
+        },
+        "nominal": 56.0,
+        "lower": 55.85,
+        "upper": 56.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-13",
+        "feature_id": "P01",
+        "parameter": "Y центра",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-13"
+        },
+        "nominal": 35.0,
+        "lower": 34.85,
+        "upper": 35.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-14",
+        "feature_id": "P01",
+        "parameter": "Радиус скруглений",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-14"
+        },
+        "nominal": 5.0,
+        "lower": 4.8,
+        "upper": 5.2,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-15",
+        "feature_id": "P01",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-15"
+        },
+        "nominal": 3.2,
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-16",
+        "feature_id": "H01",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-16"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-17",
+        "feature_id": "H01",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-17"
+        },
+        "nominal": 17.0,
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-18",
+        "feature_id": "H01",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-18"
+        },
+        "nominal": 12.0,
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-19",
+        "feature_id": "H02",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-19"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-20",
+        "feature_id": "H02",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-20"
+        },
+        "nominal": 93.0,
+        "lower": 92.85,
+        "upper": 93.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-21",
+        "feature_id": "H02",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-21"
+        },
+        "nominal": 12.0,
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-22",
+        "feature_id": "H03",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-22"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-23",
+        "feature_id": "H03",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-23"
+        },
+        "nominal": 17.0,
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-24",
+        "feature_id": "H03",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-24"
+        },
+        "nominal": 58.0,
+        "lower": 57.85,
+        "upper": 58.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-25",
+        "feature_id": "H04",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-04",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-25"
+        },
+        "nominal": 10.0,
+        "lower": 10.0,
+        "upper": 10.015,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-26",
+        "feature_id": "H04",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-26"
+        },
+        "nominal": 93.0,
+        "lower": 92.9,
+        "upper": 93.1,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-27",
+        "feature_id": "H04",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-27"
+        },
+        "nominal": 58.0,
+        "lower": 57.9,
+        "upper": 58.1,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-28",
+        "feature_id": "H04",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-28"
+        },
+        "nominal": 1.6,
+        "lower": null,
+        "upper": 1.6,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-29",
+        "feature_id": "S01",
+        "parameter": "Ширина от торца Xmax",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-29"
+        },
+        "nominal": 7.0,
+        "lower": 6.9,
+        "upper": 7.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-30",
+        "feature_id": "S01",
+        "parameter": "Глубина от верха",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-30"
+        },
+        "nominal": 3.0,
+        "lower": 2.9,
+        "upper": 3.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      }
+    ],
+    "unmatched_requirement_ids": [],
+    "questions": []
+  },
+  "forecast": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": null
+    },
+    "model_version": "Логистическая регрессия L2 (C=1), прототип v1",
+    "horizon_hours": 24,
+    "risks": [
+      {
+        "machine_id": "M01",
+        "probability": 8.868116021311137e-06,
+        "status": "estimated",
+        "reason": "Нагрузка 52,01 %, температура 53,03 °C, вибрация 2,1 мм/с, предупреждений 0."
+      },
+      {
+        "machine_id": "M02",
+        "probability": 1.5858987487022152e-05,
+        "status": "estimated",
+        "reason": "Нагрузка 56,66 %, температура 56,16 °C, вибрация 2,39 мм/с, предупреждений 0."
+      },
+      {
+        "machine_id": "M03",
+        "probability": 2.433868787801532e-05,
+        "status": "estimated",
+        "reason": "Нагрузка 60,64 %, температура 58,67 °C, вибрация 2,61 мм/с, предупреждений 0."
+      }
+    ],
+    "feature_names": [
+      "spindle_load_pct",
+      "spindle_temp_c",
+      "vibration_rms_mm_s",
+      "warning_count"
+    ],
+    "alert_threshold": 0.5,
+    "data_notes": [
+      "Индексы рассчитываются из среза A08. Модель обучена на учебной истории A08/A09. Независимая калибровка вероятности не проводилась.",
+      "При пороге 0,5 на поздней выборке выявлено 31 из 32 положительных окон. Ещё 2 окна из 163 отрицательных дали ложную тревогу. Соседние окна могут описывать один отказ."
+    ],
+    "metrics": {
+      "metric": "Полнота по окнам при пороге 0,5",
+      "value": 0.96875,
+      "training_rows": 1104,
+      "validation_rows": 195,
+      "validation_start": "2026-11-19T00:00:00+03:00",
+      "validation_end": "2026-11-27T09:00:00+03:00"
+    }
+  },
+  "route": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": null
+    },
+    "status": "proposed",
+    "operations": [
+      {
+        "number": "010",
+        "operation_code": "OP10",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "A",
+          "E01"
+        ],
+        "setup": "Закрепить заготовку в тисках на параллельных подкладках. После фрезерования A перевернуть и опереть деталь базой A.",
+        "rationale": "Сформировать базу A и толщину для последующих установов. Из доступных фрезерных центров у M01 ниже индекс риска.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP10"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [],
+        "setup_min_per_batch": 10.0,
+        "piece_min": 3.4
+      },
+      {
+        "number": "020",
+        "operation_code": "OP20",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "B",
+          "C",
+          "E01"
+        ],
+        "setup": "Опереть деталь на A. Закрепить на плите, обеспечить доступ к контуру перестановкой прижимов.",
+        "rationale": "Получить поверхности B и C для задания координат элементов.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP20"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "010"
+        ],
+        "setup_min_per_batch": 6.0,
+        "piece_min": 2.6
+      },
+      {
+        "number": "030",
+        "operation_code": "OP25",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "S01"
+        ],
+        "setup": "Опора на A, упоры по B и C. Оставить доступ сверху к торцу Xmax.",
+        "rationale": "Верхний продольный уступ открыт со стороны Z.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP25"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "020"
+        ],
+        "setup_min_per_batch": 4.0,
+        "piece_min": 1.8
+      },
+      {
+        "number": "040",
+        "operation_code": "OP30",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "P01"
+        ],
+        "setup": "Опора на A, упоры по B и C. Подвести инструмент сверху.",
+        "rationale": "Фреза Ø8 позволяет получить углы кармана R5. Требуется интерполяция XY.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP30"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "030"
+        ],
+        "setup_min_per_batch": 5.0,
+        "piece_min": 3.8
+      },
+      {
+        "number": "050",
+        "operation_code": "OP40",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "H01",
+          "H02",
+          "H03"
+        ],
+        "setup": "Опора на A, упоры по B и C. Оставить под отверстиями свободный выход сверла.",
+        "rationale": "Три сквозных отверстия Ø6,6 выполняются с общего установа.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP40"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "040"
+        ],
+        "setup_min_per_batch": 5.0,
+        "piece_min": 1.5
+      },
+      {
+        "number": "060",
+        "operation_code": "OP50",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "H04"
+        ],
+        "setup": "Опора на A, упоры по B и C. Оставить свободный выход под осью H04.",
+        "rationale": "Подготовить отверстие Ø9,8 под развёртку Ø10.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP50"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "050"
+        ],
+        "setup_min_per_batch": 4.0,
+        "piece_min": 0.8
+      },
+      {
+        "number": "070",
+        "operation_code": "OP60",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "H04"
+        ],
+        "setup": "Сохранить установ предыдущей операции и подход к оси H04 сверху.",
+        "rationale": "Припуск после Ø9,8 позволяет развернуть отверстие до требуемого размера.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP60"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "060"
+        ],
+        "setup_min_per_batch": 3.0,
+        "piece_min": 0.7
+      },
+      {
+        "number": "080",
+        "operation_code": "OP75",
+        "workstation_id": "M01",
+        "feature_ids": [
+          "E01",
+          "P01",
+          "S01",
+          "H01",
+          "H02",
+          "H03",
+          "H04"
+        ],
+        "setup": "Зафиксировать деталь на плите. Открывать входные и выходные кромки последовательным переустановом.",
+        "rationale": "Снять заусенцы перед контролем, сохранив размеры кромок.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP75"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "M01"
+          }
+        ],
+        "depends_on": [
+          "070"
+        ],
+        "setup_min_per_batch": 2.0,
+        "piece_min": 0.9
+      },
+      {
+        "number": "090",
+        "operation_code": "OP15",
+        "workstation_id": "LOG01",
+        "feature_ids": [],
+        "setup": "Уложить деталь в межоперационный лоток, защитить обработанные поверхности.",
+        "rationale": "Передать деталь с M01 на контрольное рабочее место Q01.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP15"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "LOG01"
+          }
+        ],
+        "depends_on": [
+          "080"
+        ],
+        "setup_min_per_batch": 1.0,
+        "piece_min": 0.4
+      },
+      {
+        "number": "100",
+        "operation_code": "OP80",
+        "workstation_id": "Q01",
+        "feature_ids": [
+          "E01",
+          "A",
+          "B",
+          "C",
+          "P01",
+          "S01",
+          "H01",
+          "H02",
+          "H03",
+          "H04"
+        ],
+        "setup": "Базировать на FX04 по A, B и C. Переустановить для осмотра нижней поверхности.",
+        "rationale": "Проверить исполнение требований RQ-01…RQ-30.",
+        "sources": [
+          {
+            "file_id": "A05_02",
+            "locator": "OP80"
+          },
+          {
+            "file_id": "A05_01",
+            "locator": "Q01"
+          }
+        ],
+        "depends_on": [
+          "090"
+        ],
+        "setup_min_per_batch": 4.0,
+        "piece_min": 5.0
+      }
+    ],
+    "issues": []
+  },
+  "review": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "69b93b82-fc56-4c3a-afdb-90277166a304",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": null
+    },
+    "status": "approved",
+    "transitions": [
+      {
+        "operation_number": "010",
+        "transition_code": "P10A",
+        "description": "Обработать плоскость A.",
+        "setup": "Закрепить в FX01 с доступом к будущей базе A.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P10A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX01"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T01"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH02"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_FACE"
+          }
+        ],
+        "tool_id": "T01",
+        "fixture_id": "FX01",
+        "holder_id": "AH02",
+        "mode_id": "RES_FACE",
+        "spindle_rpm": 2800.0,
+        "feed_mm_min": 470.0,
+        "depth_mm": 0.625
+      },
+      {
+        "operation_number": "010",
+        "transition_code": "P10B",
+        "description": "Переустановить. Обработать противоположную плоскость.",
+        "setup": "Перевернуть и опереть A на параллельные подкладки.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P10B"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX01"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T01"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH02"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_FACE"
+          }
+        ],
+        "tool_id": "T01",
+        "fixture_id": "FX01",
+        "holder_id": "AH02",
+        "mode_id": "RES_FACE",
+        "spindle_rpm": 2800.0,
+        "feed_mm_min": 470.0,
+        "depth_mm": 0.625
+      },
+      {
+        "operation_number": "020",
+        "transition_code": "P20A",
+        "description": "Обработать внешний контур с получением поверхностей B и C. Получить размеры 110 × 70 мм.",
+        "setup": "Опереть деталь на A. Закрепить на плите, обеспечить доступ к контуру перестановкой прижимов.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P20A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_CONT"
+          }
+        ],
+        "tool_id": "T02",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_CONT",
+        "spindle_rpm": 6150.0,
+        "feed_mm_min": 465.0,
+        "depth_mm": 1.25
+      },
+      {
+        "operation_number": "030",
+        "transition_code": "P25A",
+        "description": "Обработать плоскость и стенку продольного уступа S01. Ширина от Xmax 7 мм, глубина 3 мм.",
+        "setup": "Опора на A, упоры по B и C. Оставить доступ сверху к торцу Xmax.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P25A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_CONT"
+          }
+        ],
+        "tool_id": "T02",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_CONT",
+        "spindle_rpm": 6150.0,
+        "feed_mm_min": 465.0,
+        "depth_mm": 1.25
+      },
+      {
+        "operation_number": "040",
+        "transition_code": "P30A",
+        "description": "Выполнить черновую обработку кармана. Оставить припуск на чистовой переход.",
+        "setup": "Опора на A, упоры по B и C. Подвести инструмент сверху.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P30A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_POCK_R"
+          }
+        ],
+        "tool_id": "T02",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_POCK_R",
+        "spindle_rpm": 6000.0,
+        "feed_mm_min": 410.0,
+        "depth_mm": 1.25
+      },
+      {
+        "operation_number": "040",
+        "transition_code": "P30B",
+        "description": "Чистовая обработка дна и стенок кармана. Получить карман 50 × 24 мм глубиной 6 мм, углы R5.",
+        "setup": "Опора на A, упоры по B и C. Подвести инструмент сверху.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P30B"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_POCK_F"
+          }
+        ],
+        "tool_id": "T02",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_POCK_F",
+        "spindle_rpm": 6400.0,
+        "feed_mm_min": 335.0,
+        "depth_mm": 0.325
+      },
+      {
+        "operation_number": "050",
+        "transition_code": "P40A",
+        "description": "Просверлить сквозные отверстия Ø6.6. Центры XY, мм — (17, 12), (93, 12), (17, 58).",
+        "setup": "Опора на A, упоры по B и C. Оставить под отверстиями свободный выход сверла.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P40A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T03"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_D66"
+          }
+        ],
+        "tool_id": "T03",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_D66",
+        "spindle_rpm": 2850.0,
+        "feed_mm_min": 177.5,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "060",
+        "transition_code": "P50A",
+        "description": "Просверлить отверстие под развёртывание. В оси H04 (X93, Y58) выполнить отверстие Ø9,8.",
+        "setup": "Опора на A, упоры по B и C. Оставить свободный выход под осью H04.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P50A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T04"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_D98"
+          }
+        ],
+        "tool_id": "T04",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_D98",
+        "spindle_rpm": 2450.0,
+        "feed_mm_min": 160.0,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "070",
+        "transition_code": "P60A",
+        "description": "Развернуть подготовленное отверстие. Выполнить чистовой проход Ø10 на оси H04.",
+        "setup": "Сохранить установ предыдущей операции и подход к оси H04 сверху.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P60A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T05"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "AH01"
+          },
+          {
+            "file_id": "A06_02",
+            "locator": "RES_REAM"
+          }
+        ],
+        "tool_id": "T05",
+        "fixture_id": "FX02",
+        "holder_id": "AH01",
+        "mode_id": "RES_REAM",
+        "spindle_rpm": 1200.0,
+        "feed_mm_min": 127.5,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "080",
+        "transition_code": "P75A",
+        "description": "Снять заусенцы ручным инструментом.",
+        "setup": "Зафиксировать деталь на плите. Открывать входные и выходные кромки последовательным переустановом.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P75A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "T06"
+          }
+        ],
+        "tool_id": "T06",
+        "fixture_id": "FX02",
+        "holder_id": null,
+        "mode_id": null,
+        "spindle_rpm": null,
+        "feed_mm_min": null,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "090",
+        "transition_code": "P15A",
+        "description": "Передать детали в лотке на следующее рабочее место.",
+        "setup": "Уложить деталь в межоперационный лоток, защитить обработанные поверхности.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P15A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX03"
+          }
+        ],
+        "tool_id": null,
+        "fixture_id": "FX03",
+        "holder_id": null,
+        "mode_id": null,
+        "spindle_rpm": null,
+        "feed_mm_min": null,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "100",
+        "transition_code": "P80A",
+        "description": "Проверить размеры, расположение и шероховатость.",
+        "setup": "Базировать на FX04 по A, B и C. Переустановить для осмотра нижней поверхности.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P80A"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX04"
+          }
+        ],
+        "tool_id": null,
+        "fixture_id": "FX04",
+        "holder_id": null,
+        "mode_id": null,
+        "spindle_rpm": null,
+        "feed_mm_min": null,
+        "depth_mm": null
+      },
+      {
+        "operation_number": "100",
+        "transition_code": "P80B",
+        "description": "Записать результаты измерений и заключение о годности.",
+        "setup": "Базировать на FX04 по A, B и C. Переустановить для осмотра нижней поверхности.",
+        "sources": [
+          {
+            "file_id": "A05_03",
+            "locator": "P80B"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "FX04"
+          }
+        ],
+        "tool_id": null,
+        "fixture_id": "FX04",
+        "holder_id": null,
+        "mode_id": null,
+        "spindle_rpm": null,
+        "feed_mm_min": null,
+        "depth_mm": null
+      }
+    ],
+    "checks": [
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-01",
+        "instrument_id": "INS-03",
+        "method": "Идентифицировать базовую плоскость и задать её в системе координат КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-01"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-02",
+        "instrument_id": "INS-03",
+        "method": "Идентифицировать базовую плоскость и задать её в системе координат КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-02"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-03",
+        "instrument_id": "INS-03",
+        "method": "Идентифицировать базовую плоскость и задать её в системе координат КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-03"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-04",
+        "instrument_id": "INS-03",
+        "method": "Построить плоскость по точкам поверхности A, определить отклонение плоскостности.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-04"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": null,
+        "upper": 0.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-05",
+        "instrument_id": "INS-05",
+        "method": "Измерить Ra указанной поверхности щупом профилометра.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-05"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-05"
+          }
+        ],
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-06",
+        "instrument_id": "INS-01",
+        "method": "Измерить расстояние между наружными гранями по X.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-06"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-01"
+          }
+        ],
+        "lower": 109.85,
+        "upper": 110.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-07",
+        "instrument_id": "INS-01",
+        "method": "Измерить расстояние между наружными гранями по Y.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-07"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-01"
+          }
+        ],
+        "lower": 69.85,
+        "upper": 70.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-08",
+        "instrument_id": "INS-02",
+        "method": "Измерить толщину между верхней и нижней плоскостями.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-08"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-02"
+          }
+        ],
+        "lower": 14.9,
+        "upper": 15.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-09",
+        "instrument_id": "INS-03",
+        "method": "Измерить расстояние между противоположными стенками кармана по X.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-09"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 49.9,
+        "upper": 50.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-10",
+        "instrument_id": "INS-03",
+        "method": "Измерить расстояние между противоположными стенками кармана по Y.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-10"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 23.9,
+        "upper": 24.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-11",
+        "instrument_id": "INS-03",
+        "method": "Измерить перепад между верхней плоскостью и дном элемента.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-11"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 5.9,
+        "upper": 6.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-12",
+        "instrument_id": "INS-03",
+        "method": "Построить срединную плоскость между стенками и определить координату X центра.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-12"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 55.85,
+        "upper": 56.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-13",
+        "instrument_id": "INS-03",
+        "method": "Построить срединную плоскость между стенками и определить координату Y центра.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-13"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 34.85,
+        "upper": 35.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-14",
+        "instrument_id": "INS-03",
+        "method": "Построить дуги в четырёх углах кармана, проверить радиус каждой.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-14"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 4.8,
+        "upper": 5.2,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-15",
+        "instrument_id": "INS-05",
+        "method": "Измерить Ra указанной поверхности щупом профилометра.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-15"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-05"
+          }
+        ],
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-16",
+        "instrument_id": "INS-03",
+        "method": "Измерить внутренний диаметр по цилиндрической поверхности на КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-16"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-17",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату X от базы B.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-17"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-18",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату Y от базы C.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-18"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-19",
+        "instrument_id": "INS-03",
+        "method": "Измерить внутренний диаметр по цилиндрической поверхности на КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-19"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-20",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату X от базы B.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-20"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 92.85,
+        "upper": 93.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-21",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату Y от базы C.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-21"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-22",
+        "instrument_id": "INS-03",
+        "method": "Измерить внутренний диаметр по цилиндрической поверхности на КИМ.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-22"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-23",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату X от базы B.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-23"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-24",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату Y от базы C.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-24"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 57.85,
+        "upper": 58.15,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-25",
+        "instrument_id": "INS-04",
+        "method": "Измерить отверстие нутромером 8…12 мм.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-25"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-04"
+          }
+        ],
+        "lower": 10.0,
+        "upper": 10.015,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-26",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату X от базы B.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-26"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 92.9,
+        "upper": 93.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-27",
+        "instrument_id": "INS-03",
+        "method": "Построить ось цилиндра и определить координату Y от базы C.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-27"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 57.9,
+        "upper": 58.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-28",
+        "instrument_id": "INS-05",
+        "method": "Измерить Ra указанной поверхности щупом профилометра.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-28"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-05"
+          }
+        ],
+        "lower": null,
+        "upper": 1.6,
+        "unit": "um",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-29",
+        "instrument_id": "INS-03",
+        "method": "Измерить расстояние от торца Xmax до стенки уступа.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-29"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 6.9,
+        "upper": 7.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      },
+      {
+        "operation_number": "100",
+        "requirement_id": "RQ-30",
+        "instrument_id": "INS-03",
+        "method": "Измерить перепад между верхней плоскостью и дном элемента.",
+        "sources": [
+          {
+            "file_id": "A02",
+            "locator": "RQ-30"
+          },
+          {
+            "file_id": "A06_01",
+            "locator": "INS-03"
+          }
+        ],
+        "lower": 2.9,
+        "upper": 3.1,
+        "unit": "mm",
+        "conclusion": "Подлежит измерению"
+      }
+    ],
+    "issues": []
+  },
+  "forms_file": "A07_01",
+  "forecast_form_file": "A07_02"
+}

@@ -7,7 +7,7 @@ name = "cnc-team"
 version = "0.1.0"
 description = "Контракты шести агентов подготовки технологического процесса"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.7,<3"]
+dependencies = ["pydantic>=2.7,<3", "python-docx>=1.1.2,<2"]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1,<4"]
