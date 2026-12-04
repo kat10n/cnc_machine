@@ -13,7 +13,7 @@ from . import contracts as c
 from . import agents
 from .example import run_example
 from .intake import DatasetManifest, build_manifest, dataset_digest
-from .pipeline import make_export_input, run_pipeline, validate_response
+from .pipeline import make_export_input, run_pipeline, run_route_pipeline, validate_response
 from .runtime import RunFiles, initial_requests
 
 
@@ -117,9 +117,22 @@ def review_and_export(args):
     return 0 if review.status == "approved" else 2
 
 
-def run_real(args):
+def run_workflow(args):
     context, manifest = read_run(args.run)
-    if context.purpose == "fixture":
+    plan = None
+    if args.command == "route-export":
+        plan = c.RouteInput.model_validate_json(args.request.read_bytes())
+        if plan.context != context:
+            raise ValueError("Вход агента 3 и манифест должны принадлежать одному запуску.")
+        added = [name.strip() for name in args.unavailable]
+        if set(added).difference(plan.unavailable_machine_ids):
+            ids = tuple(dict.fromkeys((*plan.unavailable_machine_ids, *added)))
+            context = context.model_copy(update={"parent_run_id": context.run_id, "run_id": uuid4()})
+            payload = plan.model_dump()
+            for snapshot in (payload, payload["rules"], payload["geometry"], payload["forecast"]):
+                snapshot["context"] = context
+            plan = c.RouteInput.model_validate({**payload, "unavailable_machine_ids": ids})
+    elif context.purpose == "fixture":
         raise ValueError("Эти сообщения предназначены для проверки отдельных агентов. Для расчёта используйте init.")
     with new_directory(args.out) as out:
         files = RunFiles(args.data.resolve(), manifest, out)
@@ -131,11 +144,22 @@ def run_real(args):
             (trace_dir / f"{name}-in.json").write_text(request.model_dump_json(indent=2), encoding="utf-8")
             (trace_dir / f"{name}-out.json").write_text(response.model_dump_json(indent=2), encoding="utf-8")
 
-        result = run_pipeline(agents.bind(files), *initial_requests(context, manifest), observe=write_trace)
+        if plan is None:
+            result = run_pipeline(agents.bind(files), *initial_requests(context, manifest), observe=write_trace)
+        else:
+            for name, model in (("context", plan.context), ("manifest", manifest)):
+                (out / f"{name}.json").write_text(model.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            (trace_dir / "forecast-01-out.json").write_text(plan.forecast.model_dump_json(indent=2) + "\n",
+                                                            encoding="utf-8")
+            result = run_route_pipeline(agents.bind(files), plan, observe=write_trace)
+            if result.export is not None:
+                (out / "response.json").write_text(result.export.model_dump_json(indent=2) + "\n", encoding="utf-8")
         summary = {"status": result.status, "attempts": result.attempts, "reason": result.reason,
                    "issues": [issue.model_dump(mode="json") for issue in result.issues]}
         (out / "result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"{result.status}: {args.out}")
+    if result.status != "completed":
+        print(result.reason)
     return 0 if result.status == "completed" else 2
 
 
@@ -171,6 +195,13 @@ def main(argv=None):
     pair.add_argument("--request", required=True, type=Path, help="Входной JSON агента 4")
     pair.add_argument("--forecast", required=True, type=Path, help="Готовый прогноз агента 6")
     pair.add_argument("--out", required=True, type=Path, help="Новый каталог результата")
+    routed = cmd.add_parser("route-export", help="Построить маршрут, проверить переходы и выпустить карты")
+    routed.add_argument("--run", required=True, type=Path, help="Каталог с context.json и manifest.json")
+    routed.add_argument("--data", required=True, type=Path, help="Распакованный комплект участника")
+    routed.add_argument("--request", required=True, type=Path, help="JSON с результатами ролей 1, 2 и 6 для агента 3")
+    routed.add_argument("--out", required=True, type=Path, help="Новый каталог результата")
+    routed.add_argument("--unavailable", nargs="+", action="extend", default=[], metavar="ID",
+                        help="Дополнительно исключить рабочие места для этого расчёта")
     full = cmd.add_parser("run", help="Вызвать шесть подключённых реализаций")
     full.add_argument("--run", required=True, type=Path)
     full.add_argument("--data", required=True, type=Path)
@@ -202,8 +233,8 @@ def main(argv=None):
             print(f"Учебный обмен завершён: {output.context.run_id}  {args.out}")
         elif args.command == "review-export":
             return review_and_export(args)
-        elif args.command == "run":
-            return run_real(args)
+        elif args.command in {"run", "route-export"}:
+            return run_workflow(args)
         elif args.command == "register":
             register(args)
         else:

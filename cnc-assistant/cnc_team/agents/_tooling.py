@@ -182,6 +182,8 @@ def _geometry_notes(op, row, tool, request, sources):
                 detail += f" (X {x:g}, Y {y:g}, Z {z:g} мм)"
             if pilot:
                 detail += f", припуск на диаметр {f.diameter_mm - diameter:g} мм"
+        elif bore:
+            detail += f" Ø{f.diameter_mm:g} мм ({f.side})"
         elif f.dimensions_mm:
             detail += " " + " × ".join(f"{v:g}" for v in f.dimensions_mm) + " мм"
         if f.depth_mm is not None:
@@ -237,6 +239,14 @@ def select_transition(op: Operation, row: dict, machine: dict, resources: dict,
             sources.append(SourceRef(file_id="A06_01", locator=holder_id))
             detail, depth_cap = _geometry_notes(op, row, tool, request, sources)
             values = _pick_mode(modes[mode_id], machine, request, tool_id, sources, depth_cap)
+            # Некоторые учебные строки A05 содержат обозначения элементов конкретного
+            # чертежа. Обрабатываемые элементы и опорную ось указывает detail из STEP.
+            action = description.casefold()
+            kinds = {_kind(f) for f in request.geometry.features if f.feature_id in op.feature_ids}
+            if kinds == {"ledge"} and "уступ" in action:
+                description = "Обработать плоскость и стенку уступа"
+            elif "counterbore" in kinds and "ступень" in action:
+                description = "Обработать цилиндрическую ступень"
             description = ". ".join(item for item in (description, detail) if item)
     if mode_id and not values:
         raise ToolingIssue("UNEXPECTED_MODE", f"Режим {mode_id} не связан с режущим инструментом.",

@@ -94,8 +94,8 @@ class ToolSelectionTests(unittest.TestCase):
         hole = next(f for f in self.request.geometry.features if f.feature_id == "H01")
         step = hole.model_copy(update={"feature_id": "CB1", "kind": "Цилиндрическая ступень",
                                        "diameter_mm": 13.0, "depth_mm": 3.0, "through": False})
-        self.op = self.op.model_copy(update={"operation_code": "OP70", "feature_ids": ("H01", "CB1")})
-        self.row.update(operation_id="OP70", transition_id="P70B", action="Обработать ступень со стороны A",
+        self.op = self.op.model_copy(update={"operation_code": "OP70", "feature_ids": ("Ось-17", "CB1")})
+        self.row.update(operation_id="OP70", transition_id="P70B", action="Обработать ступень со стороны A с привязкой к оси H01",
                         tool_id="T02", cutting_resource_id="RES_CB")
         self.resources["T02"] = dict(resource_id="T02", category="Режущий инструмент", machine_ids="M01",
                                      description="Концевая фреза Ø8", diameter_mm="8", work_length_mm="5")
@@ -103,11 +103,32 @@ class ToolSelectionTests(unittest.TestCase):
                                     tool_id="T02", ap_min_mm="0.5", ap_max_mm="1.5")
         for reference_depth in (15.0, 0.25):
             with self.subTest(reference_depth=reference_depth):
-                reference = hole.model_copy(update={"depth_mm": reference_depth})
+                reference = hole.model_copy(update={"feature_id": "Ось-17", "depth_mm": reference_depth})
                 geometry = self.request.geometry.model_copy(update={"features": (step, reference)})
                 self.request = self.request.model_copy(update={"geometry": geometry})
                 selected = self.select()
                 self.assertEqual(selected.depth_mm, 1)
-                self.assertIn("Привязка к оси H01", selected.description)
-        self.op = self.op.model_copy(update={"feature_ids": ("H01",)})
+                self.assertIn("CB1", selected.description)
+                self.assertIn("Привязка к оси Ось-17", selected.description)
+                self.assertNotIn("H01", selected.description)
+                self.assertIn(("A05_03", "P70B"), {(r.file_id, r.locator) for r in selected.sources})
+        self.op = self.op.model_copy(update={"feature_ids": ("Ось-17",)})
         self.check_issue("MISSING_TARGET")
+
+    def test_ledge_card_uses_assigned_feature_name(self):
+        ledge = next(f for f in self.request.geometry.features if f.feature_id == "S01")
+        ledge = ledge.model_copy(update={"feature_id": "Уступ-21"})
+        geometry = self.request.geometry.model_copy(update={"features": (ledge,)})
+        self.request = self.request.model_copy(update={"geometry": geometry})
+        self.op = self.op.model_copy(update={"operation_code": "OP25", "feature_ids": (ledge.feature_id,)})
+        self.row.update(operation_id="OP25", transition_id="P25A",
+                        action="Обработать плоскость и стенку продольного уступа S01",
+                        tool_id="T02", cutting_resource_id="RES_CONT")
+        self.resources["T02"] = dict(resource_id="T02", category="Режущий инструмент", machine_ids="M01",
+                                     description="Концевая фреза Ø8", diameter_mm="8", work_length_mm="23")
+        self.modes["RES_CONT"] = dict(self.modes["RES_REAM"], cutting_resource_id="RES_CONT",
+                                      tool_id="T02", ap_min_mm="0.5", ap_max_mm="2")
+        selected = self.select()
+        self.assertIn("Уступ-21", selected.description)
+        self.assertNotIn("S01", selected.description)
+        self.assertIn(ledge.source, selected.sources)

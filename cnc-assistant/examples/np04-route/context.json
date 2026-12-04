@@ -1,0 +1,9 @@
+{
+  "purpose": "fixture",
+  "run_id": "25c29ced-55ca-435b-bd99-b3259de2069c",
+  "part_id": "NP-04",
+  "revision": "training-v1",
+  "as_of": "2026-11-28T09:00:00+03:00",
+  "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+  "parent_run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61"
+}

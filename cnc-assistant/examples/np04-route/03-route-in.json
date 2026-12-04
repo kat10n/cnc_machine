@@ -1,0 +1,914 @@
+{
+  "context": {
+    "purpose": "fixture",
+    "run_id": "25c29ced-55ca-435b-bd99-b3259de2069c",
+    "part_id": "NP-04",
+    "revision": "training-v1",
+    "as_of": "2026-11-28T09:00:00+03:00",
+    "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+    "parent_run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61"
+  },
+  "job": {
+    "material": "EN AW-6082 T6",
+    "stock_mm": [
+      114.0,
+      74.0,
+      19.0
+    ],
+    "lot_size": 24,
+    "source": {
+      "file_id": "A03",
+      "locator": "Производственное задание"
+    }
+  },
+  "rules": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "25c29ced-55ca-435b-bd99-b3259de2069c",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61"
+    },
+    "extractor_version": "Ручная подборка из A04 для примера",
+    "rules": [
+      {
+        "rule_id": "N01",
+        "quote": "МК отражает технологическую последовательность работ",
+        "applies_to": "Состав комплекта документов",
+        "source": {
+          "file_id": "A04",
+          "locator": "N01"
+        }
+      },
+      {
+        "rule_id": "N02",
+        "quote": "При оформлении МК сведите сведения об операции, рабочем месте, оборудовании и нормах в последовательность, соответствующую её выполнению",
+        "applies_to": "Маршрутная карта",
+        "source": {
+          "file_id": "A04",
+          "locator": "N02"
+        }
+      },
+      {
+        "rule_id": "N03",
+        "quote": "В ОК обработки резанием задайте переходы, оснастку и режимы",
+        "applies_to": "Операционные карты обработки",
+        "source": {
+          "file_id": "A04",
+          "locator": "N03"
+        }
+      },
+      {
+        "rule_id": "N04",
+        "quote": "В ОК технического контроля зафиксируйте объект контроля, проверяемый параметр, средство измерений, способ и заключение",
+        "applies_to": "Операционная карта контроля",
+        "source": {
+          "file_id": "A04",
+          "locator": "N04"
+        }
+      },
+      {
+        "rule_id": "N06",
+        "quote": "Отдельно опишите, как на конкретном установе придано положение заготовке",
+        "applies_to": "Базирование на установах",
+        "source": {
+          "file_id": "A04",
+          "locator": "N06"
+        }
+      },
+      {
+        "rule_id": "U01",
+        "quote": "Файл STEP задаёт номинальную геометрию. Таблица A02 задаёт предельные отклонения, требования к состоянию поверхностей и контролю. Начало координат привязано к плоскостям A (z=0), B (x=0), C (y=0). В таблице точки и оси заданы в миллиметрах.",
+        "applies_to": "Связь модели и требований",
+        "source": {
+          "file_id": "A04",
+          "locator": "U01"
+        }
+      },
+      {
+        "rule_id": "U02",
+        "quote": "Предельные размеры получаются прибавлением отклонений к номиналу.",
+        "applies_to": "Пересчёт предельных размеров",
+        "source": {
+          "file_id": "A04",
+          "locator": "U02"
+        }
+      },
+      {
+        "rule_id": "U03",
+        "quote": "Сначала проверяйте доступность станка и технологическую возможность операции, затем сравнивайте риск отказа среди применимых вариантов.",
+        "applies_to": "Выбор оборудования и ресурсов",
+        "source": {
+          "file_id": "A04",
+          "locator": "U03"
+        }
+      },
+      {
+        "rule_id": "U04",
+        "quote": "Самостоятельный технический контроль описывается отдельно.",
+        "applies_to": "Связь карт по номеру операции",
+        "source": {
+          "file_id": "A04",
+          "locator": "U04"
+        }
+      },
+      {
+        "rule_id": "U05",
+        "quote": "Нормы и режимы в справочниках предназначены для моделирования на хакатоне. Утверждение документации, физическая обработка и выдача управляющей программы выполняются вне данного задания.",
+        "applies_to": "Статус учебных норм",
+        "source": {
+          "file_id": "A04",
+          "locator": "U05"
+        }
+      },
+      {
+        "rule_id": "U08",
+        "quote": "A09 содержит интервалы событий. FAILURE — отказ. PLANNED_MAINT — плановое обслуживание. OTHER_STOP — прочая остановка. Метка для момента t равна 1, если новое событие FAILURE началось в интервале (t, t + 24 ч]. Точки с уже активным отказом исключите из такого расчёта.",
+        "applies_to": "Цель прогноза на 24 часа",
+        "source": {
+          "file_id": "A04",
+          "locator": "U08"
+        }
+      },
+      {
+        "rule_id": "U09",
+        "quote": "Для обучения берите ранние примеры, для проверки — более поздние.",
+        "applies_to": "Отложенная проверка прогноза",
+        "source": {
+          "file_id": "A04",
+          "locator": "U09"
+        }
+      }
+    ],
+    "questions": []
+  },
+  "geometry": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "25c29ced-55ca-435b-bd99-b3259de2069c",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61"
+    },
+    "bounds_mm": [
+      110.0,
+      70.0,
+      15.0
+    ],
+    "features": [
+      {
+        "feature_id": "E01",
+        "kind": "Наружный габарит",
+        "side": "Готовая деталь",
+        "source": {
+          "file_id": "A01",
+          "locator": "тело #15, крайние координаты вершин"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": [
+          110.0,
+          70.0,
+          15.0
+        ]
+      },
+      {
+        "feature_id": "A",
+        "kind": "Базовая плоскость",
+        "side": "Нижняя, z = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #789, плоскость #72"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "B",
+        "kind": "Базовая плоскость",
+        "side": "Боковая, x = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #17, плоскость #32"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "C",
+        "kind": "Базовая плоскость",
+        "side": "Боковая, y = 0",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #137, плоскость #44"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": null,
+        "through": null,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "P01",
+        "kind": "Карман с плоским дном и углами R5",
+        "side": "Открыт сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "дно #1504, стенки #1049, #1225, #1274, #1423 и четыре дуги R5"
+        },
+        "center_mm": [
+          56.0,
+          35.0,
+          9.0
+        ],
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": 6.0,
+        "through": false,
+        "dimensions_mm": [
+          50.0,
+          24.0
+        ]
+      },
+      {
+        "feature_id": "S01",
+        "kind": "Продольный уступ",
+        "side": "Сверху от торца Xmax",
+        "source": {
+          "file_id": "A01",
+          "locator": "плоскость уступа #961 и стенка #988"
+        },
+        "center_mm": null,
+        "axis": null,
+        "diameter_mm": null,
+        "depth_mm": 3.0,
+        "through": null,
+        "dimensions_mm": [
+          7.0,
+          70.0
+        ]
+      },
+      {
+        "feature_id": "H01",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #995, цилиндр #340"
+        },
+        "center_mm": [
+          17.0,
+          12.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H02",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1022, цилиндр #375"
+        },
+        "center_mm": [
+          93.0,
+          12.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H03",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1450, цилиндр #648"
+        },
+        "center_mm": [
+          17.0,
+          58.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 6.6,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      },
+      {
+        "feature_id": "H04",
+        "kind": "Сквозное отверстие",
+        "side": "Вход сверху",
+        "source": {
+          "file_id": "A01",
+          "locator": "грань #1477, цилиндр #683"
+        },
+        "center_mm": [
+          93.0,
+          58.0,
+          15.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "diameter_mm": 10.0,
+        "depth_mm": 15.0,
+        "through": true,
+        "dimensions_mm": null
+      }
+    ],
+    "requirements": [
+      {
+        "requirement_id": "RQ-01",
+        "feature_id": "A",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-01"
+        },
+        "nominal": "A",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-02",
+        "feature_id": "B",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-02"
+        },
+        "nominal": "B",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-03",
+        "feature_id": "C",
+        "parameter": "Обозначение базы",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-03"
+        },
+        "nominal": "C",
+        "lower": null,
+        "upper": null,
+        "unit": null,
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-04",
+        "feature_id": "A",
+        "parameter": "Плоскостность макс",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-04"
+        },
+        "nominal": 0.1,
+        "lower": null,
+        "upper": 0.1,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-05",
+        "feature_id": "A",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-05"
+        },
+        "nominal": 3.2,
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-06",
+        "feature_id": "E01",
+        "parameter": "Габарит X",
+        "instrument_id": "INS-01",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-06"
+        },
+        "nominal": 110.0,
+        "lower": 109.85,
+        "upper": 110.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-07",
+        "feature_id": "E01",
+        "parameter": "Габарит Y",
+        "instrument_id": "INS-01",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-07"
+        },
+        "nominal": 70.0,
+        "lower": 69.85,
+        "upper": 70.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-08",
+        "feature_id": "E01",
+        "parameter": "Толщина Z",
+        "instrument_id": "INS-02",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-08"
+        },
+        "nominal": 15.0,
+        "lower": 14.9,
+        "upper": 15.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-09",
+        "feature_id": "P01",
+        "parameter": "Ширина X",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-09"
+        },
+        "nominal": 50.0,
+        "lower": 49.9,
+        "upper": 50.1,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-10",
+        "feature_id": "P01",
+        "parameter": "Длина Y",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-10"
+        },
+        "nominal": 24.0,
+        "lower": 23.9,
+        "upper": 24.1,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-11",
+        "feature_id": "P01",
+        "parameter": "Глубина от верха",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-11"
+        },
+        "nominal": 6.0,
+        "lower": 5.9,
+        "upper": 6.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A"
+        ]
+      },
+      {
+        "requirement_id": "RQ-12",
+        "feature_id": "P01",
+        "parameter": "X центра",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-12"
+        },
+        "nominal": 56.0,
+        "lower": 55.85,
+        "upper": 56.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-13",
+        "feature_id": "P01",
+        "parameter": "Y центра",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-13"
+        },
+        "nominal": 35.0,
+        "lower": 34.85,
+        "upper": 35.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-14",
+        "feature_id": "P01",
+        "parameter": "Радиус скруглений",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-14"
+        },
+        "nominal": 5.0,
+        "lower": 4.8,
+        "upper": 5.2,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-15",
+        "feature_id": "P01",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-15"
+        },
+        "nominal": 3.2,
+        "lower": null,
+        "upper": 3.2,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-16",
+        "feature_id": "H01",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-16"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-17",
+        "feature_id": "H01",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-17"
+        },
+        "nominal": 17.0,
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-18",
+        "feature_id": "H01",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-18"
+        },
+        "nominal": 12.0,
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-19",
+        "feature_id": "H02",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-19"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-20",
+        "feature_id": "H02",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-20"
+        },
+        "nominal": 93.0,
+        "lower": 92.85,
+        "upper": 93.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-21",
+        "feature_id": "H02",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-21"
+        },
+        "nominal": 12.0,
+        "lower": 11.85,
+        "upper": 12.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-22",
+        "feature_id": "H03",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-22"
+        },
+        "nominal": 6.6,
+        "lower": 6.5,
+        "upper": 6.7,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-23",
+        "feature_id": "H03",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-23"
+        },
+        "nominal": 17.0,
+        "lower": 16.85,
+        "upper": 17.15,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-24",
+        "feature_id": "H03",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-24"
+        },
+        "nominal": 58.0,
+        "lower": 57.85,
+        "upper": 58.15,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-25",
+        "feature_id": "H04",
+        "parameter": "Диаметр",
+        "instrument_id": "INS-04",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-25"
+        },
+        "nominal": 10.0,
+        "lower": 10.0,
+        "upper": 10.015,
+        "unit": "mm",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-26",
+        "feature_id": "H04",
+        "parameter": "X оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-26"
+        },
+        "nominal": 93.0,
+        "lower": 92.9,
+        "upper": 93.1,
+        "unit": "mm",
+        "datum_ids": [
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-27",
+        "feature_id": "H04",
+        "parameter": "Y оси",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-27"
+        },
+        "nominal": 58.0,
+        "lower": 57.9,
+        "upper": 58.1,
+        "unit": "mm",
+        "datum_ids": [
+          "C"
+        ]
+      },
+      {
+        "requirement_id": "RQ-28",
+        "feature_id": "H04",
+        "parameter": "Ra макс",
+        "instrument_id": "INS-05",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-28"
+        },
+        "nominal": 1.6,
+        "lower": null,
+        "upper": 1.6,
+        "unit": "um",
+        "datum_ids": []
+      },
+      {
+        "requirement_id": "RQ-29",
+        "feature_id": "S01",
+        "parameter": "Ширина от торца Xmax",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-29"
+        },
+        "nominal": 7.0,
+        "lower": 6.9,
+        "upper": 7.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "requirement_id": "RQ-30",
+        "feature_id": "S01",
+        "parameter": "Глубина от верха",
+        "instrument_id": "INS-03",
+        "source": {
+          "file_id": "A02",
+          "locator": "RQ-30"
+        },
+        "nominal": 3.0,
+        "lower": 2.9,
+        "upper": 3.1,
+        "unit": "mm",
+        "datum_ids": [
+          "A",
+          "B"
+        ]
+      }
+    ],
+    "unmatched_requirement_ids": [],
+    "questions": []
+  },
+  "forecast": {
+    "context": {
+      "purpose": "fixture",
+      "run_id": "25c29ced-55ca-435b-bd99-b3259de2069c",
+      "part_id": "NP-04",
+      "revision": "training-v1",
+      "as_of": "2026-11-28T09:00:00+03:00",
+      "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+      "parent_run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61"
+    },
+    "model_version": "Логистическая регрессия L2 (C=1), прототип v1",
+    "horizon_hours": 24,
+    "risks": [
+      {
+        "machine_id": "M01",
+        "probability": 8.868116021311137e-06,
+        "status": "estimated",
+        "reason": "Нагрузка 52,01 %, температура 53,03 °C, вибрация 2,1 мм/с, предупреждений 0."
+      },
+      {
+        "machine_id": "M02",
+        "probability": 1.5858987487022152e-05,
+        "status": "estimated",
+        "reason": "Нагрузка 56,66 %, температура 56,16 °C, вибрация 2,39 мм/с, предупреждений 0."
+      },
+      {
+        "machine_id": "M03",
+        "probability": 2.433868787801532e-05,
+        "status": "estimated",
+        "reason": "Нагрузка 60,64 %, температура 58,67 °C, вибрация 2,61 мм/с, предупреждений 0."
+      }
+    ],
+    "feature_names": [
+      "spindle_load_pct",
+      "spindle_temp_c",
+      "vibration_rms_mm_s",
+      "warning_count"
+    ],
+    "alert_threshold": 0.5,
+    "data_notes": [
+      "Индексы рассчитываются из среза A08. Модель обучена на учебной истории A08/A09. Независимая калибровка вероятности не проводилась.",
+      "При пороге 0,5 на поздней выборке выявлено 31 из 32 положительных окон. Ещё 2 окна из 163 отрицательных дали ложную тревогу. Соседние окна могут описывать один отказ."
+    ],
+    "metrics": {
+      "metric": "Полнота по окнам при пороге 0,5",
+      "value": 0.96875,
+      "training_rows": 1104,
+      "validation_rows": 195,
+      "validation_start": "2026-11-19T00:00:00+03:00",
+      "validation_end": "2026-11-27T09:00:00+03:00"
+    }
+  },
+  "equipment_file": "A05_01",
+  "operations_file": "A05_02",
+  "transitions_file": "A05_03",
+  "resources_file": "A06_01"
+}

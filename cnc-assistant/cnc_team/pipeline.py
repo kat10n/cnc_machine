@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from . import contracts as c
+from .routing_feedback import remember_rejections
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,14 @@ def make_export_input(inspect: c.ReviewInput, review: c.ReviewOutput, forecast: 
                          review=review, forms_file=forms_file, forecast_form_file="A07_02")
 
 
+def _receive(stage: str, attempt: int, request: c.Message, output: Response,
+             expected: type[Response], observe: Observer | None) -> Response:
+    validate_response(request, output, expected)
+    if observe:
+        observe(stage, attempt, request, output)
+    return output
+
+
 def run_pipeline(
     agents: Agents,
     rules_input: c.RulesInput,
@@ -85,49 +94,52 @@ def run_pipeline(
     if max_attempts < 1:
         raise ValueError("Для проверки маршрута нужна как минимум одна попытка.")
 
-    def receive(stage: str, attempt: int, request: c.Message, output: Response,
-                expected: type[Response]) -> Response:
-        validate_response(request, output, expected)
-        if observe is not None:
-            observe(stage, attempt, request, output)
-        return output
-
     with ThreadPoolExecutor(max_workers=3) as pool:
         rules_task = pool.submit(agents.rules, rules_input)
         geometry_task = pool.submit(agents.geometry, geometry_input)
         forecast_task = pool.submit(agents.forecast, forecast_input)
-        rules = receive("rules", 1, rules_input, rules_task.result(), c.RulesOutput)
-        geometry = receive("geometry", 1, geometry_input, geometry_task.result(), c.GeometryOutput)
-        forecast = receive("forecast", 1, forecast_input, forecast_task.result(), c.ForecastOutput)
+        rules = _receive("rules", 1, rules_input, rules_task.result(), c.RulesOutput, observe)
+        geometry = _receive("geometry", 1, geometry_input, geometry_task.result(), c.GeometryOutput, observe)
+        forecast = _receive("forecast", 1, forecast_input, forecast_task.result(), c.ForecastOutput, observe)
 
-    previous: tuple[c.Operation, ...] = ()
-    feedback: tuple[c.Issue, ...] = ()
+    plan = c.RouteInput(context=context, job=rules_input.job, rules=rules, geometry=geometry,
+                        forecast=forecast, equipment_file="A05_01", operations_file="A05_02",
+                        unavailable_machine_ids=unavailable_machine_ids)
+    return run_route_pipeline(agents, plan, max_attempts=max_attempts, requirement_scope=requirement_scope,
+                              forms_file=rules_input.forms_file, observe=observe)
+
+
+def run_route_pipeline(
+    agents: Agents, plan: c.RouteInput, *, max_attempts: int = 3,
+    requirement_scope: c.RequirementScope = "whole_part", forms_file: str = "A07_01",
+    observe: Observer | None = None,
+) -> PipelineResult:
+    """Принимает результаты ролей 1, 2 и 6 и исполняет согласование 3 ⇄ 4 с выпуском карт."""
+    if max_attempts < 1:
+        raise ValueError("Для проверки маршрута нужна как минимум одна попытка.")
     for attempt in range(1, max_attempts + 1):
-        plan = c.RouteInput(context=context, job=rules_input.job, rules=rules, geometry=geometry,
-                            forecast=forecast, equipment_file="A05_01", operations_file="A05_02",
-                            unavailable_machine_ids=unavailable_machine_ids,
-                            previous_operations=previous, feedback=feedback)
-        route = receive("route", attempt, plan, agents.route(plan), c.RouteOutput)
+        route = _receive("route", attempt, plan, agents.route(plan), c.RouteOutput, observe)
         if route.status != "proposed":
             return PipelineResult(route.status, attempt, route.issues[0].message, route.issues)
-        if previous and previous == route.operations:
+        if plan.previous_operations and plan.previous_operations == route.operations:
             return PipelineResult("needs_engineer", attempt,
-                                  "Планировщик повторил отклонённое назначение без изменений.", feedback)
-        if any(op.workstation_id in unavailable_machine_ids for op in route.operations):
+                                  "Планировщик повторил отклонённое назначение без изменений.", plan.feedback)
+        if any(op.workstation_id in plan.unavailable_machine_ids for op in route.operations):
             raise ValueError("Маршрут содержит назначение на недоступное рабочее место.")
 
-        inspect = c.ReviewInput(context=context, job=rules_input.job, rules=rules, geometry=geometry,
+        inspect = c.ReviewInput(context=plan.context, job=plan.job, rules=plan.rules, geometry=plan.geometry,
                                 requirement_scope=requirement_scope,
-                                route=route, equipment_file="A05_01", operations_file="A05_02",
-                                transitions_file="A05_03", resources_file="A06_01",
+                                route=route, equipment_file=plan.equipment_file, operations_file=plan.operations_file,
+                                transitions_file=plan.transitions_file, resources_file=plan.resources_file,
                                 cutting_file="A06_02")
-        review = receive("review", attempt, inspect, agents.review(inspect), c.ReviewOutput)
+        review = _receive("review", attempt, inspect, agents.review(inspect), c.ReviewOutput, observe)
         if review.status == "approved":
-            export_request = make_export_input(inspect, review, forecast, forms_file=rules_input.forms_file)
-            package = receive("export", 1, export_request, agents.export(export_request), c.ExportOutput)
+            export_request = make_export_input(inspect, review, plan.forecast, forms_file=forms_file)
+            package = _receive("export", 1, export_request, agents.export(export_request), c.ExportOutput, observe)
             return PipelineResult("completed", attempt, "Комплект прошёл проверку.", export=package)
         if review.status != "revise":
             return PipelineResult(review.status, attempt, review.issues[0].message, review.issues)
-        previous, feedback = route.operations, review.issues
+        plan = plan.model_copy(update={"previous_operations": route.operations, "feedback": review.issues,
+                                       "rejected_assignments": remember_rejections(plan)})
 
-    return PipelineResult("needs_engineer", max_attempts, "Исчерпаны попытки пересмотра.", feedback)
+    return PipelineResult("needs_engineer", max_attempts, "Исчерпаны попытки пересмотра.", plan.feedback)

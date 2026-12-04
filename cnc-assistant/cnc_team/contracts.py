@@ -229,6 +229,12 @@ class Operation(Record):
     piece_min: Annotated[float, Field(ge=0)] | None = None
 
 
+class RejectedAssignment(Record):
+    operation_code: Text
+    feature_ids: tuple[Text, ...]
+    workstation_id: Text
+
+
 class RouteInput(Message):
     job: Job
     rules: RulesOutput
@@ -236,6 +242,9 @@ class RouteInput(Message):
     forecast: ForecastOutput
     equipment_file: Text
     operations_file: Text
+    transitions_file: Text = "A05_03"
+    resources_file: Text = "A06_01"
+    rejected_assignments: tuple[RejectedAssignment, ...] = ()
     unavailable_machine_ids: tuple[Text, ...] = ()
     previous_operations: tuple[Operation, ...] = ()
     feedback: tuple[Issue, ...] = ()
