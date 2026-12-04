@@ -11,6 +11,7 @@ from ..pipeline import validate_response
 from ..runtime import RunFiles
 from ._cards import write_cards
 from ._summaries import write_summaries
+from .geometry import finished_size_issue
 
 
 def _directory_names(files: RunFiles, file_id: str, key: str, name: str) -> dict[str, str]:
@@ -28,6 +29,8 @@ def _directory_names(files: RunFiles, file_id: str, key: str, name: str) -> dict
 
 def run(request: ExportInput, *, files: RunFiles) -> ExportOutput:
     """Записывает в выделенный каталог запуска. CLI публикует комплект атомарно."""
+    if issue := finished_size_issue(files, request.geometry.bounds_mm):
+        raise ValueError(issue.message)
     if (request.forms_file, request.forecast_form_file) != ("A07_01", "A07_02"):
         raise ValueError("Для карт требуются формы A07_01 и A07_02 выбранного комплекта.")
     forms = files.read(request.forms_file)

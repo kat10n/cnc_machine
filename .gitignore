@@ -9,3 +9,6 @@ build/
 runs/
 local-data/
 .pytest_cache/
+/.venv
+/local-data
+/runs

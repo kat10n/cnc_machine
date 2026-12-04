@@ -11,6 +11,7 @@ from ..runtime import RunFiles
 from ._operation_checks import _role
 from ._plan_steps import PlanProblem, PlanStep, plan_steps
 from ._stations import StationProblem, choose_station
+from .geometry import finished_size_issue
 
 
 def _norm(row: dict, column: str) -> float | None:
@@ -82,6 +83,8 @@ def _uids(part_id: str, steps: list[PlanStep]) -> list[str]:
 
 def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
     """Построить предложение с основаниями назначений либо назвать препятствия."""
+    if issue := finished_size_issue(files, request.geometry.bounds_mm):
+        return RouteOutput(context=request.context, status="needs_engineer", operations=(), issues=(issue,))
     if request.rules.requires_engineering_review:
         return RouteOutput(context=request.context, status="needs_engineer", operations=(), issues=request.rules.issues)
     if not request.rules.rules:

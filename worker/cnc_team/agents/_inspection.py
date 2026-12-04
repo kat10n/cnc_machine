@@ -7,12 +7,15 @@ from ..contracts import Feature, Inspection, Issue, Requirement, ReviewInput, So
 
 ENGINEER_CODES = {
     "A02_INCOMPLETE", "A02_MISMATCH", "A02_UNSUPPORTED", "INSPECTION_MEANS_UNKNOWN",
-    "INSPECTION_RANGE", "INSPECTION_METHOD", "GEOMETRY_A02_MISMATCH",
+    "INSPECTION_RANGE", "INSPECTION_METHOD", "INSPECTION_UNCERTAINTY", "GEOMETRY_A02_MISMATCH",
 }
 Catalog = dict[str, dict[str, str]]
 _NUMBER = r"\d+(?:[.,]\d+)?"
 _RANGE = re.compile(rf"({_NUMBER})\s*(?:…|\.\.\.|[-–—])\s*({_NUMBER})\s*(мм|мкм)", re.I)
 _ENVELOPE = re.compile(rf"({_NUMBER})\s*[×хx]\s*({_NUMBER})\s*[×хx]\s*({_NUMBER})\s*мм", re.I)
+_UNCERTAINTY = re.compile(
+    rf"\bрасширенная\s+(?:погрешность|неопредел[её]нность)(?:\s+в учебном примере)?"
+    rf"\s*[:=]?\s*±?\s*({_NUMBER})\s*(мкм|мм)\b", re.I)
 
 
 def _words(text: str) -> str:
@@ -184,6 +187,28 @@ def _range_error(req: Requirement, feature: Feature, instrument: dict[str, str],
     return ""
 
 
+def _uncertainty_error(req: Requirement, instrument: dict[str, str]) -> str:
+    """Проверяем, может ли интервал показания ±U целиком поместиться между пределами A02."""
+    unit = _unit(req.unit)
+    if req.lower is None or req.upper is None or unit not in {"mm", "um"}:
+        return ""
+    match = _UNCERTAINTY.search(f"{instrument['description']} {instrument['note']}")
+    if not match:
+        return ""
+    scale_mm = {"mm": Decimal(1), "um": Decimal("0.001")}
+    uncertainty = _decimal(match[1]) * scale_mm[_unit(match[2])] / scale_mm[unit]
+    low, high = _decimal(req.lower), _decimal(req.upper)
+    if 2 * uncertainty <= high - low:
+        return ""
+    label = "мм" if unit == "mm" else "мкм"
+    lower, upper, error = (format(value, "f").replace(".", ",") for value in (low, high, uncertainty))
+    return (f"{req.feature_id}, {req.parameter} (A02, {req.requirement_id}). "
+            f"Требуемые пределы от {lower} до {upper} {label}. "
+            f"Для {req.instrument_id} в A06 указана расширенная погрешность ±{error} {label}. "
+            "Ни при одном показании весь интервал измерения не помещается в эти пределы. "
+            "Какой способ контроля или правило приёмки применить?")
+
+
 def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalog, resources: Catalog,
                      requirements_rows: Catalog) -> tuple[list[Inspection], list[Issue]]:
     checks, issues = [], []
@@ -255,6 +280,10 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
         if not method:
             issue("INSPECTION_METHOD", f"{key}: подтвердите метод проверки «{req.parameter}» "
                   f"средством {instrument_id}.", request.resources_file, instrument_id, assigned.number)
+            continue
+        error = _uncertainty_error(req, instrument)
+        if error:
+            issue("INSPECTION_UNCERTAINTY", error, request.resources_file, instrument_id, assigned.number)
             continue
         checks.append(Inspection(operation_number=assigned.number, requirement_id=key,
                                  instrument_id=instrument_id, method=method, lower=req.lower,

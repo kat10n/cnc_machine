@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 from cnc_team.agents._inspection import plan_inspections
+from cnc_team.agents.review import _with_issues
 from cnc_team.contracts import ReviewInput
 
 
@@ -42,6 +43,29 @@ class InspectionTests(unittest.TestCase):
                          [(c.lower, c.upper, c.unit) for c in checks])
         self.assertEqual({"Подлежит измерению"}, {c.conclusion for c in checks})
         self.assertEqual({"100"}, {c.operation_number for c in checks})
+
+    def test_uncertainty_interval_wider_than_diameter_limits_requires_engineer(self):
+        # В этом испытании A06 явно задаёт погрешность прибора. Поле RQ-25
+        # от 10,000 до 10,015 мм имеет ширину 0,015 мм и несимметрично номиналу.
+        self.resources["INS-04"]["note"] = "Расширенная погрешность в учебном примере 0.008 мм."
+        checks, issues = self.plan()
+        self.assertEqual(["RQ-28"], [check.requirement_id for check in checks])
+        self.assertEqual([("INSPECTION_UNCERTAINTY", "100", "A06_01", "INS-04")],
+                         [(i.code, i.operation_number, i.source.file_id, i.source.locator) for i in issues])
+        self.assertIn("RQ-25", issues[0].message)
+        self.assertEqual("needs_engineer", _with_issues(ReviewInput.model_validate(self.input), issues).status)
+
+    def test_uncertainty_interval_exactly_fits_diameter_limits(self):
+        self.resources["INS-04"]["note"] = "Расширенная погрешность в учебном примере 0,0075 мм."
+        checks, issues = self.plan()
+        self.assertEqual([], issues)
+        self.assertIn("RQ-25", [check.requirement_id for check in checks])
+
+    def test_gauge_graduation_is_not_its_expanded_uncertainty(self):
+        self.resources["INS-04"]["description"] += ", шаг 0.01 мм"
+        checks, issues = self.plan()
+        self.assertEqual([], issues)
+        self.assertIn("RQ-25", [check.requirement_id for check in checks])
 
     def test_mismatch_in_sources_goes_to_engineer(self):
         self.rows["RQ-25"]["upper_deviation"] = "0,15"
