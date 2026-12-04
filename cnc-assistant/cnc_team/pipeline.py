@@ -59,6 +59,14 @@ def validate_response(request: c.Message, response: Response, expected: type[Res
                 raise ValueError(f"У операции {op.number} отсутствует связанная ОК.")
 
 
+def make_export_input(inspect: c.ReviewInput, review: c.ReviewOutput, forecast: c.ForecastOutput,
+                      *, forms_file: str = "A07_01") -> c.ExportInput:
+    """Один и тот же стык 4 → 5 для автономного запуска и полного оркестратора."""
+    return c.ExportInput(context=inspect.context, job=inspect.job, rules=inspect.rules,
+                         geometry=inspect.geometry, forecast=forecast, route=inspect.route,
+                         review=review, forms_file=forms_file, forecast_form_file="A07_02")
+
+
 def run_pipeline(
     agents: Agents,
     rules_input: c.RulesInput,
@@ -67,6 +75,7 @@ def run_pipeline(
     *,
     unavailable_machine_ids: tuple[str, ...] = (),
     max_attempts: int = 3,
+    requirement_scope: c.RequirementScope = "whole_part",
     observe: Observer | None = None,
 ) -> PipelineResult:
     """Вызывает экспорт только после одобрения. observe получает пары сообщений по порядку."""
@@ -108,14 +117,13 @@ def run_pipeline(
             raise ValueError("Маршрут содержит назначение на недоступное рабочее место.")
 
         inspect = c.ReviewInput(context=context, job=rules_input.job, rules=rules, geometry=geometry,
+                                requirement_scope=requirement_scope,
                                 route=route, equipment_file="A05_01", operations_file="A05_02",
                                 transitions_file="A05_03", resources_file="A06_01",
                                 cutting_file="A06_02")
         review = receive("review", attempt, inspect, agents.review(inspect), c.ReviewOutput)
         if review.status == "approved":
-            export_request = c.ExportInput(context=context, job=rules_input.job, rules=rules,
-                                           geometry=geometry, forecast=forecast, route=route, review=review,
-                                           forms_file=rules_input.forms_file, forecast_form_file="A07_02")
+            export_request = make_export_input(inspect, review, forecast, forms_file=rules_input.forms_file)
             package = receive("export", 1, export_request, agents.export(export_request), c.ExportOutput)
             return PipelineResult("completed", attempt, "Комплект прошёл проверку.", export=package)
         if review.status != "revise":

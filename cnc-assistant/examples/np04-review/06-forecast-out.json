@@ -1,0 +1,52 @@
+{
+  "context": {
+    "purpose": "fixture",
+    "run_id": "30bddb2f-8fe6-47b2-9221-5f25e1925f61",
+    "part_id": "NP-04",
+    "revision": "training-v1",
+    "as_of": "2026-11-28T09:00:00+03:00",
+    "dataset_version": "b3091a68921a0a0dabc9ab13129702d0aa292597add019fb8ab9f3e6b5f9e907",
+    "parent_run_id": "69b93b82-fc56-4c3a-afdb-90277166a304"
+  },
+  "model_version": "Логистическая регрессия L2 (C=1), прототип v1",
+  "horizon_hours": 24,
+  "risks": [
+    {
+      "machine_id": "M01",
+      "probability": 8.868116021311137e-06,
+      "status": "estimated",
+      "reason": "Нагрузка 52,01 %, температура 53,03 °C, вибрация 2,1 мм/с, предупреждений 0."
+    },
+    {
+      "machine_id": "M02",
+      "probability": 1.5858987487022152e-05,
+      "status": "estimated",
+      "reason": "Нагрузка 56,66 %, температура 56,16 °C, вибрация 2,39 мм/с, предупреждений 0."
+    },
+    {
+      "machine_id": "M03",
+      "probability": 2.433868787801532e-05,
+      "status": "estimated",
+      "reason": "Нагрузка 60,64 %, температура 58,67 °C, вибрация 2,61 мм/с, предупреждений 0."
+    }
+  ],
+  "feature_names": [
+    "spindle_load_pct",
+    "spindle_temp_c",
+    "vibration_rms_mm_s",
+    "warning_count"
+  ],
+  "alert_threshold": 0.5,
+  "data_notes": [
+    "Индексы рассчитываются из среза A08. Модель обучена на учебной истории A08/A09. Независимая калибровка вероятности не проводилась.",
+    "При пороге 0,5 на поздней выборке выявлено 31 из 32 положительных окон. Ещё 2 окна из 163 отрицательных дали ложную тревогу. Соседние окна могут описывать один отказ."
+  ],
+  "metrics": {
+    "metric": "Полнота по окнам при пороге 0,5",
+    "value": 0.96875,
+    "training_rows": 1104,
+    "validation_rows": 195,
+    "validation_start": "2026-11-19T00:00:00+03:00",
+    "validation_end": "2026-11-27T09:00:00+03:00"
+  }
+}

@@ -187,6 +187,7 @@ def run_example(
         Agents(rules=_rules, geometry=_geometry, forecast=_forecast, route=_route,
                review=_review, export=_export),
         rules_input, geometry_input, forecast_input, observe=observe,
+        requirement_scope="fixture_fragment",
     )
     if result.status != "completed" or result.export is None:
         raise RuntimeError(f"Учебный сценарий завершился раньше выпуска: {result.reason}")

@@ -270,7 +270,11 @@ class RouteOutput(Message):
         return self
 
 
+RequirementScope = Literal["whole_part", "fixture_fragment"]
+
+
 class ReviewInput(Message):
+    requirement_scope: RequirementScope = "whole_part"
     job: Job
     rules: RulesOutput
     geometry: GeometryOutput
@@ -283,6 +287,8 @@ class ReviewInput(Message):
 
     @model_validator(mode="after")
     def check_route_features(self) -> Self:
+        if self.requirement_scope == "fixture_fragment" and self.context.purpose != "fixture":
+            raise ValueError("Частичная проверка допустима только для учебного фрагмента маршрута.")
         known = {row.feature_id for row in self.geometry.features}
         for op in self.route.operations:
             if not set(op.feature_ids) <= known:

@@ -181,8 +181,11 @@ def write_cards(request: ExportInput, template: bytes, output_dir: Path, *,
             control = "\n".join(f"ОК-ТК-{n}" for n in check_refs) or "Связь с проверкой не задана"
             content = []
             for i, step in enumerate(steps[number], 1):
+                action = step.description
+                if step.setup != op.setup:
+                    action += "\n" + step.setup
                 content.append((f"{i:02d}\n{step.transition_code}",
-                                f"{step.description}\n{step.setup}", _resources(step),
+                                action, _resources(step),
                                 _modes(step), control))
             _fill(table, content)
             if not content:

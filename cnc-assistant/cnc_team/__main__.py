@@ -13,7 +13,7 @@ from . import contracts as c
 from . import agents
 from .example import run_example
 from .intake import DatasetManifest, build_manifest, dataset_digest
-from .pipeline import run_pipeline, validate_response
+from .pipeline import make_export_input, run_pipeline, validate_response
 from .runtime import RunFiles, initial_requests
 
 
@@ -89,6 +89,34 @@ def run_one(args):
     print(args.out / "response.json")
 
 
+def review_and_export(args):
+    context, manifest = read_run(args.run)
+    request = c.ReviewInput.model_validate_json(args.request.read_bytes())
+    forecast = c.ForecastOutput.model_validate_json(args.forecast.read_bytes())
+    if request.context != context or forecast.context != context:
+        raise ValueError("Маршрут, прогноз и манифест должны принадлежать одному запуску.")
+
+    with new_directory(args.out) as destination:
+        roles = agents.bind(RunFiles(args.data.resolve(), manifest, destination))
+        review = roles.review(request)
+        validate_response(request, review, c.ReviewOutput)
+
+        def save(name, message):
+            (destination / name).write_text(message.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+        save("04-review-out.json", review)
+        if review.status == "approved":
+            handoff = make_export_input(request, review, forecast)
+            save("05-export-in.json", handoff)
+            package = roles.export(handoff)
+            validate_response(handoff, package, c.ExportOutput)
+            save("response.json", package)
+    print(f"{review.status}: {args.out}")
+    for issue in review.issues:
+        print(f"{issue.operation_number or 'Маршрут'} · {issue.code}: {issue.message}")
+    return 0 if review.status == "approved" else 2
+
+
 def run_real(args):
     context, manifest = read_run(args.run)
     if context.purpose == "fixture":
@@ -137,6 +165,12 @@ def main(argv=None):
     single.add_argument("--data", required=True, type=Path)
     single.add_argument("--request", required=True, type=Path)
     single.add_argument("--out", required=True, type=Path)
+    pair = cmd.add_parser("review-export", help="Проверить маршрут агентом 4 и выпустить карты агентом 5")
+    pair.add_argument("--run", required=True, type=Path, help="Каталог с context.json и manifest.json")
+    pair.add_argument("--data", required=True, type=Path, help="Распакованный комплект участника")
+    pair.add_argument("--request", required=True, type=Path, help="Входной JSON агента 4")
+    pair.add_argument("--forecast", required=True, type=Path, help="Готовый прогноз агента 6")
+    pair.add_argument("--out", required=True, type=Path, help="Новый каталог результата")
     full = cmd.add_parser("run", help="Вызвать шесть подключённых реализаций")
     full.add_argument("--run", required=True, type=Path)
     full.add_argument("--data", required=True, type=Path)
@@ -166,6 +200,8 @@ def main(argv=None):
             else:
                 output = run_example(args.out)
             print(f"Учебный обмен завершён: {output.context.run_id}  {args.out}")
+        elif args.command == "review-export":
+            return review_and_export(args)
         elif args.command == "run":
             return run_real(args)
         elif args.command == "register":
