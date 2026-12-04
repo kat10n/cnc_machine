@@ -141,6 +141,7 @@ class GeometryOutput(Message):
     requirements: tuple[Requirement, ...]
     unmatched_requirement_ids: tuple[Text, ...] = ()
     questions: tuple[Text, ...] = ()
+    requires_engineering_review: bool = False
 
     @model_validator(mode="after")
     def check_links(self) -> Self:
@@ -148,6 +149,8 @@ class GeometryOutput(Message):
         requirements = {row.requirement_id for row in self.requirements}
         if len(features) != len(self.features) or len(requirements) != len(self.requirements):
             raise ValueError("Duplicate feature or requirement ID")
+        if self.requires_engineering_review and not self.questions:
+            raise ValueError("A geometry review needs a question for the engineer")
         unmatched = set(self.unmatched_requirement_ids)
         if unmatched - requirements or (unmatched and not self.questions):
             raise ValueError("Unmatched requirements need a known requirement ID and a question")
@@ -372,6 +375,8 @@ class ExportInput(Message):
         if numbers != covered:
             raise ValueError("Export requires verified transitions or inspections for every operation")
         requirements = {row.requirement_id: row for row in self.geometry.requirements}
+        if self.geometry.requires_engineering_review:
+            raise ValueError("Нужна сверка геометрии: " + " ".join(self.geometry.questions))
         if self.geometry.unmatched_requirement_ids:
             raise ValueError("Unmatched geometry requirements prevent export as a complete package")
         if requirements.keys() - {row.requirement_id for row in self.review.checks}:

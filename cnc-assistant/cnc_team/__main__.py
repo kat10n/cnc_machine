@@ -119,23 +119,12 @@ def review_and_export(args):
 
 def run_workflow(args):
     context, manifest = read_run(args.run)
-    plan = None
-    if args.command == "route-export":
-        plan = c.RouteInput.model_validate_json(args.request.read_bytes())
-        if plan.context != context:
-            raise ValueError("Вход агента 3 и манифест должны принадлежать одному запуску.")
-        added = [name.strip() for name in args.unavailable]
-        if set(added).difference(plan.unavailable_machine_ids):
-            ids = tuple(dict.fromkeys((*plan.unavailable_machine_ids, *added)))
-            context = context.model_copy(update={"parent_run_id": context.run_id, "run_id": uuid4()})
-            payload = plan.model_dump()
-            for snapshot in (payload, payload["rules"], payload["geometry"], payload["forecast"]):
-                snapshot["context"] = context
-            plan = c.RouteInput.model_validate({**payload, "unavailable_machine_ids": ids})
-    elif context.purpose == "fixture":
+    from_route_request = args.command == "route-export"
+    if not from_route_request and context.purpose == "fixture":
         raise ValueError("Эти сообщения предназначены для проверки отдельных агентов. Для расчёта используйте init.")
     with new_directory(args.out) as out:
         files = RunFiles(args.data.resolve(), manifest, out)
+        roles = agents.bind(files)
         trace_dir = out / "trace"
         trace_dir.mkdir()
 
@@ -144,14 +133,33 @@ def run_workflow(args):
             (trace_dir / f"{name}-in.json").write_text(request.model_dump_json(indent=2), encoding="utf-8")
             (trace_dir / f"{name}-out.json").write_text(response.model_dump_json(indent=2), encoding="utf-8")
 
-        if plan is None:
-            result = run_pipeline(agents.bind(files), *initial_requests(context, manifest), observe=write_trace)
+        if not from_route_request:
+            result = run_pipeline(roles, *initial_requests(context, manifest), observe=write_trace)
         else:
+            payload = json.loads(args.request.read_bytes())
+            if not isinstance(payload, dict) or c.RunContext.model_validate(payload.get("context")) != context:
+                raise ValueError("Вход агента 3 и манифест должны принадлежать одному запуску.")
+            if args.read_step:
+                _, geometry_in, _ = initial_requests(context, manifest)
+                geometry = roles.geometry(geometry_in)
+                validate_response(geometry_in, geometry, c.GeometryOutput)
+                payload["geometry"] = geometry.model_dump()
+            plan = c.RouteInput.model_validate(payload)
+            added = [name.strip() for name in args.unavailable]
+            if set(added).difference(plan.unavailable_machine_ids):
+                ids = tuple(dict.fromkeys((*plan.unavailable_machine_ids, *added)))
+                context = context.model_copy(update={"parent_run_id": context.run_id, "run_id": uuid4()})
+                payload = plan.model_dump()
+                for snapshot in (payload, payload["rules"], payload["geometry"], payload["forecast"]):
+                    snapshot["context"] = context
+                plan = c.RouteInput.model_validate({**payload, "unavailable_machine_ids": ids})
+            if args.read_step:
+                write_trace("geometry", 1, geometry_in.model_copy(update={"context": context}), plan.geometry)
             for name, model in (("context", plan.context), ("manifest", manifest)):
                 (out / f"{name}.json").write_text(model.model_dump_json(indent=2) + "\n", encoding="utf-8")
             (trace_dir / "forecast-01-out.json").write_text(plan.forecast.model_dump_json(indent=2) + "\n",
                                                             encoding="utf-8")
-            result = run_route_pipeline(agents.bind(files), plan, observe=write_trace)
+            result = run_route_pipeline(roles, plan, observe=write_trace)
             if result.export is not None:
                 (out / "response.json").write_text(result.export.model_dump_json(indent=2) + "\n", encoding="utf-8")
         summary = {"status": result.status, "attempts": result.attempts, "reason": result.reason,
@@ -200,6 +208,8 @@ def main(argv=None):
     routed.add_argument("--data", required=True, type=Path, help="Распакованный комплект участника")
     routed.add_argument("--request", required=True, type=Path, help="JSON с результатами ролей 1, 2 и 6 для агента 3")
     routed.add_argument("--out", required=True, type=Path, help="Новый каталог результата")
+    routed.add_argument("--read-step", action="store_true",
+                        help="Запустить агента 2 по A01/A02. В --request нужны правила и прогноз, геометрия необязательна")
     routed.add_argument("--unavailable", nargs="+", action="extend", default=[], metavar="ID",
                         help="Дополнительно исключить рабочие места для этого расчёта")
     full = cmd.add_parser("run", help="Вызвать шесть подключённых реализаций")

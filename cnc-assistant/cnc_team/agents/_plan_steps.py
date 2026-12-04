@@ -134,6 +134,8 @@ def _hole_process(feature, reqs, roles, operations, transitions, resources):
 def plan_steps(request: RouteInput, operations: dict, transitions: dict, resources: dict) -> list[PlanStep]:
     """Назначить способы и установы. Рабочие места и перемещения выбираются отдельно."""
     geom = request.geometry
+    if geom.requires_engineering_review:
+        _stop("GEOMETRY_CONFLICT", " ".join(geom.questions), SourceRef(file_id="A01", locator="Сверка STEP с A02"))
     if geom.unmatched_requirement_ids or not geom.features or not geom.requirements:
         _stop("INCOMPLETE_GEOMETRY", "До построения маршрута свяжите требования A02 с элементами STEP.",
               SourceRef(file_id="A02", locator=", ".join(geom.unmatched_requirement_ids) or "перечень требований"))

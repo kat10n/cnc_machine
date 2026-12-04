@@ -45,6 +45,14 @@ class ExchangeTests(unittest.TestCase):
                                      self.result.context)
         self.assertEqual(self.message("05-export-out", c.ExportOutput), self.result)
 
+    def test_unresolved_step_face_blocks_export_but_an_informational_note_does_not(self):
+        packet = self.message("05-export-in", c.ExportInput).model_dump()
+        packet["geometry"]["questions"] = ["Проверить нетипичную стенку STEP."]
+        c.ExportInput.model_validate(packet)
+        packet["geometry"]["requires_engineering_review"] = True
+        with self.assertRaisesRegex(ValidationError, "нетипичную стенку"):
+            c.ExportInput.model_validate(packet)
+
     def test_revision_propagates_from_review_to_route_and_export(self):
         original = self.message("03-route-attempt-01-out", c.RouteOutput)
         rejection = self.message("04-review-attempt-01-out", c.ReviewOutput)

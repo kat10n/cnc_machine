@@ -16,6 +16,10 @@ def run(request: ReviewInput, *, files: RunFiles) -> ReviewOutput:
     """Возвращает либо согласованные переходы и контроль, либо замечания к маршруту."""
     if request.route.status != "proposed":
         return ReviewOutput(context=request.context, status=request.route.status, issues=request.route.issues)
+    if request.geometry.requires_engineering_review:
+        issue = Issue(code="GEOMETRY_CONFLICT", message=" ".join(request.geometry.questions),
+                      source=SourceRef(file_id="A01", locator="Сверка STEP с A02"))
+        return ReviewOutput(context=request.context, status="needs_engineer", issues=(issue,))
     machines = read_table(files, request.equipment_file, "machine_id",
                            "available operation_ids capacity_x_mm capacity_y_mm capacity_z_mm "
                            "max_spindle_rpm max_feed_mm_min positioning_limit_mm")

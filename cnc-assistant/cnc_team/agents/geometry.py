@@ -1,8 +1,280 @@
-"""Агент 2. Чтение STEP и требований."""
-from ..contracts import GeometryInput, GeometryOutput
+"""Агент 2. Сопоставление элементов тела STEP с требованиями одного комплекта A02."""
+from collections import defaultdict
+from dataclasses import replace
+from math import isclose
+import re
+
+from ..contracts import Feature, GeometryInput, GeometryOutput, SourceRef
 from ..runtime import RunFiles
+from ._geometry_requirements import DrawingRow, read_requirements, words
+from ._step_geometry import Candidate, StepGeometry, read_step
+
+
+# Разрешение для координат привязки в общей системе STEP/A02. Допуск готового
+# размера задаёт A02: например, 0/+0,015 мм остаётся отдельным полем контроля.
+LOCATOR_TOL_MM = 0.001
+_AXES = "xyz"
+_BOTTOM = ("снизу", "нижней", "со стороны z=0")
+_TOP = ("сверху", "верхней", "со стороны z=t")
+
+
+def _near(a: float, b: float) -> bool:
+    return isclose(a, b, rel_tol=0.0, abs_tol=LOCATOR_TOL_MM)
+
+
+def _family(label: str) -> str | None:
+    if "цеков" in label or "ступенчат" in label or "цилиндрическая ступень" in label:
+        return "counterbore"
+    for term, family in (("отверст", "hole"), ("карман", "pocket"), ("уступ", "ledge"),
+                         ("габарит", "body"), ("базов", "plane")):
+        if term in label:
+            return family
+    return None
+
+
+def _side_conflict(row: DrawingRow, candidate: Candidate) -> bool:
+    if candidate.family not in {"hole", "counterbore", "ledge", "pocket"}:
+        return False
+    text = row.feature_type + " " + row.locator
+    if ("сквозн" in row.feature_type and candidate.through is not True
+            or "глух" in row.feature_type and candidate.through is not False):
+        return True
+    side = words(candidate.side)
+    return ((any(term in text for term in _BOTTOM)
+             and not any(term in side for term in ("снизу", "нижн")))
+            or (any(term in text for term in _TOP)
+                and not any(term in side for term in ("сверху", "верхн"))))
+
+
+def _drawing_entry(candidate: Candidate, rows: list[DrawingRow]) -> Candidate:
+    # Через сквозной канал подход возможен с обеих сторон. Если A02 явно
+    # задаёт нижний вход, привязываем точку к противоположной кромке канала.
+    if (candidate.family == "hole" and candidate.through and candidate.depth_mm
+            and "сверху" in words(candidate.side)
+            and any(term in row.locator for row in rows for term in _BOTTOM)):
+        x, y, z = candidate.center_mm
+        return replace(candidate, side="Вход снизу", center_mm=(x, y, z - candidate.depth_mm))
+    return candidate
+
+
+def _axis_parallel(axis: tuple[float, ...] | None, i: int) -> bool:
+    return axis is not None and abs(abs(axis[i]) - 1.0) <= 1e-8
+
+
+def _points_match(row: DrawingRow, c: Candidate) -> bool:
+    coords = {i: value for i, value in enumerate(row.point) if value is not None}
+    if not coords:
+        return True
+    point = c.center_mm
+    if point is None:
+        return False
+    if c.family == "plane":
+        # Положение базовой плоскости задают её нормаль и смещение по нормали.
+        named = re.search(r"\b([xyz])\s*=\s*([-+]?\d+(?:[.,]\d+)?)", row.locator)
+        if named:
+            i = _AXES.index(named[1])
+            if i not in coords or not _near(coords[i], float(named[2].replace(",", "."))):
+                return False
+            axes = [i]
+        else:
+            axes = list(coords)
+        if c.axis and (("нижняя плоскость" in row.locator and c.axis[2] >= 0)
+                       or ("верхняя плоскость" in row.locator and c.axis[2] <= 0)):
+            return False
+        return any(i in coords and _axis_parallel(c.axis, i) and _near(point[i], coords[i])
+                   for i in axes)
+    if c.family == "body":
+        return all(any(_near(point[i] + sign * c.dimensions_mm[i] / 2, coordinate)
+                       for sign in (-1, 1)) for i, coordinate in coords.items())
+    for i, coordinate in coords.items():
+        value = point[i]
+        if c.family == "ledge" and i < 2:
+            # У торца Xmax координата A02 указывает на стенку уступа, т.е.
+            # внутренний край его пола. Аналогично для остальных сторон.
+            edge = re.search(rf"{_AXES[i]}\s*(max|min)", row.locator)
+            if edge:
+                value += (-1 if edge[1] == "max" else 1) * c.dimensions_mm[i] / 2
+        if not _near(coordinate, value):
+            return False
+    return True
+
+
+def _design_dimension(parameter: str, candidate: Candidate):
+    """Возвращает размер проектной геометрии в мм для поддерживаемых полей A02."""
+    dims, center = candidate.dimensions_mm, candidate.center_mm
+    if "диаметр" in parameter:
+        return candidate.diameter_mm
+    if "глубина" in parameter:
+        return candidate.depth_mm
+    if "радиус" in parameter and "скругл" in parameter:
+        return candidate.corner_radius_mm
+    dim_axis = re.fullmatch(r"(?:габарит|толщина|ширина|длина) ([xyz])", parameter)
+    end_axis = re.fullmatch(r"ширина от торца ([xyz])(?:max|min)", parameter)
+    if dim_axis or end_axis:
+        axis = _AXES.index((dim_axis or end_axis)[1])
+        return dims[axis] if dims and axis < len(dims) else None
+    if parameter in ("x центра", "y центра", "z центра", "x оси", "y оси", "z оси"):
+        return center[_AXES.index(parameter[0])] if center else None
+    return None
+
+
+def _agrees(row: DrawingRow, candidate: Candidate) -> bool:
+    if _side_conflict(row, candidate) or not _points_match(row, candidate):
+        return False
+    if candidate.family in ("hole", "counterbore"):
+        axis = re.search(r"ось параллельна\s+([xyz])\b", row.locator)
+        if axis and not _axis_parallel(candidate.axis, _AXES.index(axis[1])):
+            return False
+    req = row.requirement
+    parameter = words(req.parameter)
+    if parameter == "обозначение базы":
+        return req.nominal == req.feature_id
+    # A02 задаёт план измерения Ra и плоскостности. Номинальная модель не
+    # содержит результата измерения шероховатости или отклонения формы.
+    unit = words(req.unit or "")
+    if parameter.startswith("ra "):
+        return unit in {"um", "μm", "мкм"}
+    if parameter.startswith("плоскостность "):
+        return unit in {"mm", "мм"}
+    if unit not in ("mm", "мм"):
+        return False
+    value = _design_dimension(parameter, candidate)
+    if value is None:
+        return False
+    epsilon = 1e-8
+    return ((req.lower is None or value >= req.lower - epsilon)
+            and (req.upper is None or value <= req.upper + epsilon))
+
+
+def _has_location(rows: list[DrawingRow], family: str) -> bool:
+    coords = {i for row in rows for i, x in enumerate(row.point) if x is not None}
+    if family in ("hole", "counterbore", "pocket"):
+        # В поддерживаемом призматическом семействе X/Y различают центры
+        # элементов, в том числе отверстий одинакового диаметра.
+        return {0, 1} <= coords
+    return bool(coords)
+
+
+def _ledge_extent(rows: list[DrawingRow], candidate: Candidate, body: Candidate) -> bool:
+    for row in rows:
+        end = re.search(r"\b([xy])\s*(max|min)\b", row.locator)
+        if end:
+            i = _AXES.index(end[1])
+            sign = 1 if end[2] == "max" else -1
+            edge = candidate.center_mm[i] + sign * candidate.dimensions_mm[i] / 2
+            outer = body.center_mm[i] + sign * body.dimensions_mm[i] / 2
+            if not _near(edge, outer):
+                return False
+        full = re.search(r"по всей (?:длине|ширине)\s+([xy])\b", row.locator)
+        if full:
+            i = _AXES.index(full[1])
+            if not _near(candidate.dimensions_mm[i], body.dimensions_mm[i]):
+                return False
+    return True
+
+
+def _candidates(rows: list[DrawingRow], shape: StepGeometry) -> tuple[list[int], str]:
+    # A02 labels roughness and form tolerance as requirements on an existing feature.
+    # Other unidentified feature types must not silently inherit its classification.
+    feature_types = {row.feature_type for row in rows} - {"шероховатость", "допуск формы"}
+    families = {_family(label) for label in feature_types}
+    if None in families:
+        return [], "неизвестный вид элемента A02: " + ", ".join(sorted(feature_types))
+    if len(families) != 1:
+        return [], "уточните тип поверхности по чертежу и A02"
+    family = families.pop()
+    if not _has_location(rows, family):
+        return [], "в A02 не хватает координат для идентификации поверхности"
+    oriented = {i: _drawing_entry(c, rows) for i, c in enumerate(shape.candidates) if c.family == family}
+    candidates = list(oriented)
+    if family == "ledge":
+        body = next(c for c in shape.candidates if c.family == "body")
+        candidates = [i for i in candidates if _ledge_extent(rows, oriented[i], body)]
+    for row in rows:
+        remaining = [i for i in candidates if _agrees(row, oriented[i])]
+        if not remaining:
+            req = row.requirement
+            message = (f"нет соответствия по {req.requirement_id} ({row.locator}, "
+                       f"{req.parameter} {req.nominal} {req.unit or ''}); "
+                       "сверьте тип, сторону, координаты, размер, единицы и базы STEP/A02")
+            return [], message
+        candidates = remaining
+    if len(candidates) > 1:
+        alternatives = ", ".join(shape.candidates[i].locator for i in candidates)
+        return candidates, "несколько соответствующих поверхностей STEP: " + alternatives
+    return candidates, ""
+
+
+def _as_feature(key: str, candidate: Candidate, file_id: str) -> Feature:
+    return Feature(feature_id=key, kind=candidate.kind, side=candidate.side,
+                   source=SourceRef(file_id=file_id, locator=candidate.locator),
+                   center_mm=candidate.center_mm, axis=candidate.axis,
+                   diameter_mm=candidate.diameter_mm, depth_mm=candidate.depth_mm,
+                   through=candidate.through, dimensions_mm=candidate.dimensions_mm)
 
 
 def run(request: GeometryInput, *, files: RunFiles) -> GeometryOutput:
-    """Прочитайте A01 через Open CASCADE и свяжите грани с A02 по геометрии и координатам."""
-    raise NotImplementedError("Агент 2. Чтение STEP и требований ещё не подключён к каркасу.")
+    shape = read_step(files.read(request.step_file))
+    rows = read_requirements(files, request.requirements_file, request.context.part_id)
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row.requirement.feature_id].append(row)
+
+    questions = list(shape.questions)
+    matches = {}
+    rejected = set()
+    considered = set()
+    for key, group in groups.items():
+        candidates, reason = _candidates(group, shape)
+        considered.update(candidates)
+        if reason:
+            questions.append(f"{key}: {reason}.")
+            rejected.add(key)
+        else:
+            matches[key] = candidates[0]
+
+    # Один геометрический элемент не может получить два обозначения на основе порядка строк.
+    owners = defaultdict(list)
+    for key, index in matches.items():
+        owners[index].append(key)
+    for index, keys in owners.items():
+        if len(keys) > 1:
+            rejected.update(keys)
+            questions.append(f"{', '.join(keys)}: обозначения претендуют на один элемент "
+                             f"STEP ({shape.candidates[index].locator}). Проверьте привязку A02.")
+
+    # Построение системы баз начинается с независимых баз. Цикл A → B → A
+    # или ссылка на непривязанную плоскость не задают систему координат.
+    datum_dependencies = {
+        key: {base for row in groups[key] if words(row.requirement.parameter) == "обозначение базы"
+              for base in row.requirement.datum_ids}
+        for key, index in matches.items() if key not in rejected and shape.candidates[index].family == "plane"
+    }
+    datums = set()
+    while ready := {key for key, refs in datum_dependencies.items() if key not in datums and refs <= datums}:
+        datums.update(ready)
+    for key, group in groups.items():
+        missing = {base for row in group for base in row.requirement.datum_ids} - datums
+        if missing:
+            rejected.add(key)
+            questions.append(f"{key}: не подтверждены базы {', '.join(sorted(missing))} в STEP/A02.")
+
+    features = [_as_feature(key, _drawing_entry(shape.candidates[i], groups[key]), request.step_file)
+                for key, i in matches.items() if key not in rejected]
+    # Для элемента STEP без требований технолог должен уточнить обработку и контроль.
+    used_keys = set(groups)
+    for i, candidate in enumerate(shape.candidates):
+        if i in considered or candidate.family not in {"hole", "pocket", "ledge", "counterbore"}:
+            continue
+        key = f"STEP-{i + 1}"
+        while key in used_keys:
+            key += "-CAD"
+        used_keys.add(key)
+        features.append(_as_feature(key, candidate, request.step_file))
+        questions.append(f"{key}: найден элемент {candidate.kind} ({candidate.locator}); "
+                         "уточните его обозначение и требования в A02.")
+    return GeometryOutput(context=request.context, bounds_mm=shape.bounds_mm,
+                          features=tuple(features), requirements=tuple(row.requirement for row in rows),
+                          unmatched_requirement_ids=tuple(row.requirement.requirement_id for row in rows
+                                                          if row.requirement.feature_id in rejected),
+                          questions=tuple(questions), requires_engineering_review=bool(questions))
