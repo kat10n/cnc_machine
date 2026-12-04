@@ -12,6 +12,10 @@ dependencies = ["pydantic>=2.7,<3", "python-docx>=1.1.2,<2", "filelock>=3.16,<4"
 [project.optional-dependencies]
 geometry = ["cadquery-ocp-novtk==8.0.1.1.0"]
 postgres = ["psycopg[binary]>=3.1,<4"]
+forecast-training = ["numpy>=1.26,<3"]
 
 [tool.setuptools.packages.find]
 include = ["cnc_team*"]
+
+[tool.setuptools.package-data]
+"cnc_team.agents" = ["forecast_model.json"]
