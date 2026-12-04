@@ -57,6 +57,14 @@ class QuestionModelTests(unittest.TestCase):
                 self.answer(name)
                 self.choose()
 
+    def test_served_flash_revision_returns_the_selected_clause(self):
+        self.answer("gpt://aliceai-llm-flash/latest")
+        self.assertEqual(("T01",), self.choose())
+        for name in ("gpt://aliceai-llm/latest", "gpt://other/aliceai-llm-flash/latest"):
+            with self.subTest(name=name), self.assertRaises(client.InvalidResponse):
+                self.answer(name)
+                self.choose()
+
     def test_no_quote_even_when_valid_id_duplicate_unknown_and_wrong_types(self):
         for content in ('{"rule_ids":["T01"],"quote":"Подпишите карточку после сверки."}',
                         '{"rule_ids":["T01","S99"]}', '{"rule_ids":["T01","T01"]}', '{"rule_ids":[1]}',

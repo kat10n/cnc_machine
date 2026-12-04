@@ -130,4 +130,5 @@ def select_model_ids(question: str, candidates: tuple[Rule, ...]) -> tuple[str, 
         connection.close()
     if len(raw) > _MAX_BYTES:
         raise InvalidResponse("Ответ модели слишком большой.")
-    return _decode(raw, {name, ALICE_MODEL}, known)
+    # AI Studio may return a folder-independent URI for the served revision.
+    return _decode(raw, {name, ALICE_MODEL, f"gpt://{ALICE_MODEL}/latest"}, known)
