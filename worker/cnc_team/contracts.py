@@ -64,10 +64,34 @@ class Job(Record):
     source: SourceRef
 
 
+class StationCandidate(Record):
+    workstation_id: Text
+    status: Literal["selected", "alternative", "rejected"]
+    code: Text
+    message: Text
+    source: SourceRef
+    risk: Probability | None = None
+
+
+class Issue(Record):
+    code: Text
+    message: Text
+    source: SourceRef
+    operation_number: Text | None = None
+    op_uid: Text | None = None
+    candidates: tuple[StationCandidate, ...] = ()
+
+
+RuleQuestionMethod = Literal["search", "alice"]
+
+
 class RulesInput(Message):
     job: Job
     rules_file: Text
     forms_file: Text
+    include_sketch: bool = False
+    technologist_question: Text | None = None
+    question_method: RuleQuestionMethod = "search"
 
 
 class Rule(Record):
@@ -77,17 +101,61 @@ class Rule(Record):
     source: SourceRef
 
 
+class RuleQuestionAnswer(Record):
+    question: Text
+    method: RuleQuestionMethod
+    model_id: Text
+    status: Literal["answered", "no_answer", "unavailable", "invalid_response"]
+    matches: tuple[Rule, ...] = ()
+    note: Text | None = None
+
+    @model_validator(mode="after")
+    def check_status(self) -> Self:
+        if (self.status == "answered") != bool(self.matches):
+            raise ValueError("Only an answered question may contain selected clauses")
+        if len({r.rule_id for r in self.matches}) != len(self.matches):
+            raise ValueError("A source clause can only appear once per answer")
+        if self.status in {"unavailable", "invalid_response"} and not self.note:
+            raise ValueError("An unsuccessful lookup needs an explanation")
+        return self
+
+
 class RulesOutput(Message):
     extractor_version: Text | None = None
     rules: tuple[Rule, ...]
     questions: tuple[Text, ...] = ()
+    pending_rules: tuple[Rule, ...] = ()
+    issues: tuple[Issue, ...] = ()
+    reference_only_rules: tuple[Rule, ...] = ()
+    question_answer: RuleQuestionAnswer | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_previous_snapshot(cls, value):
+        # Previous runs may carry optional annotations alongside the full source clauses.
+        if isinstance(value, dict) and "model_assistance" in value:
+            return {key: item for key, item in value.items() if key != "model_assistance"}
+        return value
+
+    @property
+    def requires_engineering_review(self) -> bool:
+        return bool(self.issues)
 
     @model_validator(mode="after")
     def check_rules(self) -> Self:
-        if len({rule.rule_id for rule in self.rules}) != len(self.rules):
+        entries = (*self.rules, *self.reference_only_rules, *self.pending_rules)
+        by_id = {rule.rule_id: rule for rule in entries}
+        if len(by_id) != len(entries):
             raise ValueError("Duplicate rule_id")
         if not self.rules and not self.questions:
             raise ValueError("An empty rule set needs an explanation in questions")
+        if self.pending_rules and not self.issues:
+            raise ValueError("Unreviewed clauses need an issue for the engineer")
+        if self.question_answer:
+            verified = {r.rule_id: r for r in (*self.rules, *self.reference_only_rules)}
+            for match in self.question_answer.matches:
+                if verified.get(match.rule_id) != match:
+                    raise ValueError("An answer must reproduce the full verified source clause")
         return self
 
 
@@ -209,24 +277,6 @@ class ForecastOutput(Message):
         ):
             raise ValueError("Invalid validation period for this forecast")
         return self
-
-
-class StationCandidate(Record):
-    workstation_id: Text
-    status: Literal["selected", "alternative", "rejected"]
-    code: Text
-    message: Text
-    source: SourceRef
-    risk: Probability | None = None
-
-
-class Issue(Record):
-    code: Text
-    message: Text
-    source: SourceRef
-    operation_number: Text | None = None
-    op_uid: Text | None = None
-    candidates: tuple[StationCandidate, ...] = ()
 
 
 class Operation(Record):
@@ -387,6 +437,8 @@ class ExportInput(Message):
 
     @model_validator(mode="after")
     def check_links(self) -> Self:
+        if self.rules.requires_engineering_review:
+            raise ValueError("Для выпуска комплекта сначала разрешите вопросы по применимости правил.")
         if self.review.status != "approved" or self.route.status != "proposed":
             raise ValueError("Only an approved route can be exported as a complete package")
         numbers = {row.number for row in self.route.operations}

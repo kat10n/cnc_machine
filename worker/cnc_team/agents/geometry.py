@@ -4,10 +4,10 @@ from dataclasses import replace
 from math import isclose
 import re
 
-from ..contracts import Feature, GeometryInput, GeometryOutput, SourceRef
+from ..contracts import Feature, GeometryInput, GeometryOutput, Issue, SizeMM, SourceRef
 from ..runtime import RunFiles
 from ._geometry_requirements import DrawingRow, read_requirements, words
-from ._step_geometry import Candidate, StepGeometry, read_step
+from ._step_geometry import EPS, Candidate, StepGeometry, read_step
 
 
 # Разрешение для координат привязки в общей системе STEP/A02. Допуск готового
@@ -213,6 +213,26 @@ def _as_feature(key: str, candidate: Candidate, file_id: str) -> Feature:
                    through=candidate.through, dimensions_mm=candidate.dimensions_mm)
 
 
+def finished_size_issue(files: RunFiles, bounds_mm: SizeMM) -> Issue | None:
+    """Сверяет номинальные габариты по XYZ с заданием зарегистрированной версии."""
+    job = files.manifest.job
+    assignment = files.manifest.files.get("A03")
+    # Автономный выпуск карт может получить только снимок задания из манифеста.
+    # Если исходный A03 доступен, проверяем, что снимок относится к этому файлу.
+    if assignment is not None and (files.root / assignment.path).is_file():
+        files.read("A03")
+    differences = []
+    for axis, assigned, measured in zip("XYZ", job.finished_mm, bounds_mm, strict=True):
+        if not isclose(assigned, measured, rel_tol=0, abs_tol=EPS):
+            differences.append(f"По оси {axis} в A03 указано {assigned:.12g} мм, "
+                               f"в A01 (STEP) — {measured:.12g} мм.")
+    if not differences:
+        return None
+    return Issue(code="FINISHED_SIZE_MISMATCH", source=SourceRef(file_id="A03", locator="Габариты детали"),
+                 message=" ".join(["Расходятся габариты готовой детали.", *differences,
+                                   "Какую редакцию задания и модели следует использовать?"]))
+
+
 def run(request: GeometryInput, *, files: RunFiles) -> GeometryOutput:
     shape = read_step(files.read(request.step_file))
     rows = read_requirements(files, request.requirements_file, request.context.part_id)
@@ -221,6 +241,8 @@ def run(request: GeometryInput, *, files: RunFiles) -> GeometryOutput:
         groups[row.requirement.feature_id].append(row)
 
     questions = list(shape.questions)
+    if issue := finished_size_issue(files, shape.bounds_mm):
+        questions.append(issue.message)
     matches = {}
     rejected = set()
     considered = set()

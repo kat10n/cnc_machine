@@ -135,6 +135,47 @@ class GeometryTests(unittest.TestCase):
                 observed[rid] = (limits, method.splitlines()[-1])
         self.assertEqual(expected_rows, observed)
 
+    def test_conflicting_finished_size_in_a03_stops_card_export(self):
+        data = self.root / "changed-assignment"
+        copytree(self.data, data)
+        path = data / self.manifest.files["A03"].path
+        document = Document(path)
+        size_row = next(row for row in document.tables[0].rows
+                        if row.cells[0].text.strip() == "Габариты детали")
+        size_row.cells[1].text = "108 × 70 × 15 мм"
+        document.save(path)
+
+        run_dir = self.root / "run"
+        with redirect_stdout(StringIO()):
+            main(["init", "--part", "NP-04", "--data", str(data), "--revision", "test",
+                  "--out", str(run_dir)])
+        context, _ = read_run(run_dir)
+        payload = json.loads((EXAMPLE / "03-route-in.json").read_bytes())
+        for message in (payload, payload["rules"], payload["geometry"], payload["forecast"]):
+            message["context"] = context.model_dump(mode="json")
+        request = self.root / "route-in.json"
+        request.write_text(json.dumps(payload), encoding="utf-8")
+        for mode, options in (("step", ["--read-rules", "--read-step"]), ("saved-geometry", [])):
+            with self.subTest(mode=mode):
+                dest = self.root / mode
+                stderr = StringIO()
+                with redirect_stdout(StringIO()), redirect_stderr(stderr):
+                    code = main(["route-export", *options, "--run", str(run_dir),
+                                 "--data", str(data), "--request", str(request), "--out", str(dest)])
+                self.assertEqual(2, code, stderr.getvalue())
+                result = json.loads((dest / "result.json").read_bytes())
+                self.assertEqual("needs_engineer", result["status"])
+                for detail in ("X", "108", "110", "A03"):
+                    self.assertIn(detail, result["reason"])
+                self.assertRegex(result["reason"], "A01|STEP")
+                if mode == "step":
+                    geometry = GeometryOutput.model_validate_json((dest / "trace/geometry-01-out.json").read_bytes())
+                    self.assertTrue(geometry.requires_engineering_review)
+                    self.assertEqual((), geometry.unmatched_requirement_ids)
+                    self.assertTrue(any("A03" in question for question in geometry.questions))
+                self.assertFalse(list(dest.glob("*.docx")))
+                self.assertFalse((dest / "trace/export-01-in.json").exists())
+
     def test_renumbered_step_and_renamed_element_keep_geometric_match(self):
         data = self.root / "renumbered"
         copytree(self.data, data)

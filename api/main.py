@@ -10,10 +10,11 @@ from uuid import UUID
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
-from cnc_team import contracts as c
+from pydantic import BaseModel, Field
+from cnc_team import agents, contracts as c
 from cnc_team.bundles import MAX_CHANGE, MAX_UPLOAD, read_availability
 from cnc_team.intake import DatasetManifest, read_verified
+from cnc_team.runtime import RunFiles, initial_requests
 from cnc_team.run_store import Mode, RunConflict, RunRecord, RunStore
 
 from .views import Comparison, OperationView, changes_between, operation_views, read_package
@@ -23,11 +24,17 @@ class RunResult(BaseModel):
     run: RunRecord
     context: c.RunContext | None = None
     job: c.Job | None = None
+    rules: c.RulesOutput | None = None
     forecast: c.ForecastOutput | None = None
     operations: list[OperationView] = []
     documents: tuple[c.DocumentRef, ...] = ()
     issues: list[c.Issue] = []
     attempts: int = 0
+
+
+class RuleQuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    method: c.RuleQuestionMethod = "search"
 
 
 def _fail(status: int, code: str, message: str):
@@ -121,13 +128,33 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         summary = json.loads((folder / "result.json").read_bytes())
         ctx = c.RunContext.model_validate_json((folder / "context.json").read_bytes())
         manifest = DatasetManifest.model_validate_json((folder / "manifest.json").read_bytes())
+        rules_path = folder / "trace" / "rules-01-out.json"
+        rules = c.RulesOutput.model_validate_json(rules_path.read_bytes()) if rules_path.is_file() else None
         if job.status != "completed":
-            return RunResult(run=job, context=ctx, job=manifest.job, issues=summary["issues"],
+            return RunResult(run=job, context=ctx, job=manifest.job, rules=rules, issues=summary["issues"],
                              attempts=summary["attempts"])
         packet, index = read_package(folder)
-        return RunResult(run=job, context=ctx, job=packet.job, forecast=packet.forecast,
+        return RunResult(run=job, context=ctx, job=packet.job, rules=packet.rules, forecast=packet.forecast,
                          attempts=summary["attempts"], operations=operation_views(packet, index),
                          documents=index.documents)
+
+    @app.post(prefix + "/{run_id}/rule-questions", response_model=c.RulesOutput)
+    def ask_rule_question(run_id: UUID, payload: RuleQuestionRequest, request: Request):
+        store = request.app.state.store
+        job = _job(store, run_id)
+        folder = _result_dir(store, job)
+        if job.status == "failed":
+            _fail(409, "RUN_FAILED", "У запуска нет проверенного снимка правил.")
+        question = payload.question.strip()
+        if not question:
+            _fail(422, "EMPTY_QUESTION", "Введите вопрос технолога.")
+        context = c.RunContext.model_validate_json((folder / "context.json").read_bytes())
+        manifest = DatasetManifest.model_validate_json((folder / "manifest.json").read_bytes())
+        rules_input, _, _ = initial_requests(context, manifest)
+        rules_input = rules_input.model_copy(update={"technologist_question": question,
+                                             "question_method": payload.method})
+        files = RunFiles(store.input_root(job), manifest, folder)
+        return agents.bind(files).rules(rules_input)
 
     @app.post(prefix + "/{run_id}/recalculations", status_code=202, response_model=RunRecord)
     def recalculate(run_id: UUID, request: Request, response: Response, change: Annotated[UploadFile, File()],

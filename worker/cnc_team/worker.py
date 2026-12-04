@@ -46,8 +46,7 @@ def _fixture_roles(roles, context, example: Path):
             manifest.part_id, manifest.dataset_version, manifest.as_of):
         raise ValueError("Учебные правила и прогноз подходят только к исходному комплекту NP-04.")
     payload = c.RouteInput.model_validate_json((example / "03-route-in.json").read_bytes())
-    return replace(roles, rules=lambda request: payload.rules.model_copy(update={"context": request.context}),
-                   forecast=lambda request: payload.forecast.model_copy(update={"context": request.context}))
+    return replace(roles, forecast=lambda request: payload.forecast.model_copy(update={"context": request.context}))
 
 
 def _run(store: RunStore, job: RunRecord, fixture: Path) -> None:

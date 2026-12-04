@@ -4,6 +4,7 @@ from ..catalogs import read_table
 from ..contracts import Issue, ReviewInput, ReviewOutput, SourceRef
 from ..runtime import RunFiles
 from . import _inspection, _operation_checks, _tooling
+from .geometry import finished_size_issue
 
 
 def _with_issues(request: ReviewInput, issues: list[Issue]) -> ReviewOutput:
@@ -14,6 +15,10 @@ def _with_issues(request: ReviewInput, issues: list[Issue]) -> ReviewOutput:
 
 def run(request: ReviewInput, *, files: RunFiles) -> ReviewOutput:
     """Возвращает либо согласованные переходы и контроль, либо замечания к маршруту."""
+    if issue := finished_size_issue(files, request.geometry.bounds_mm):
+        return ReviewOutput(context=request.context, status="needs_engineer", issues=(issue,))
+    if request.rules.requires_engineering_review:
+        return ReviewOutput(context=request.context, status="needs_engineer", issues=request.rules.issues)
     if request.route.status != "proposed":
         return ReviewOutput(context=request.context, status=request.route.status, issues=request.route.issues)
     if request.geometry.requires_engineering_review:
