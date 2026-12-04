@@ -66,6 +66,8 @@ def _numbers(steps, previous) -> list[str]:
 
 def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
     """Построить предложение с основаниями назначений либо назвать препятствия."""
+    if request.rules.requires_engineering_review:
+        return RouteOutput(context=request.context, status="needs_engineer", operations=(), issues=request.rules.issues)
     if not request.rules.rules:
         issue = Issue(code="MISSING_RULES", message="Для маршрута требуется подтверждённый перечень правил цеха.",
                       source=SourceRef(file_id="A04", locator="Правила цеха"))

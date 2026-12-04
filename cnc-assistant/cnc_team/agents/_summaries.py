@@ -124,12 +124,24 @@ def _input_summary(request: ExportInput, source_links: Mapping[str, str]) -> str
                           item.instrument_id or "—", _source(item.source)))
     lines.extend(["", "## Применимые правила цеха", ""])
     for rule in request.rules.rules:
+        source = _md(_source(rule.source))
+        target = source_links.get(rule.source.file_id)
+        if target:
+            source = f"[{source}]({quote(target, safe='/.-_')})"
         lines.extend([
             f"**{_md(rule.rule_id)}** — {_md(rule.applies_to)}.", "",
-            f"> {_md(rule.quote)}", "", f"Источник — {_md(_source(rule.source))}.", "",
+            f"> {_md(rule.quote)}", "", f"Источник — {source}.", "",
         ])
     if not request.rules.rules:
         lines.append("Список правил на входе пуст. См. перечень вопросов технологу.")
+    answer = request.rules.question_answer
+    if answer:
+        lines.extend(["", "## Вопрос технолога по A04", "", _md(answer.question), "",
+                      f"Метод — {_md(answer.model_id)}.", ""])
+        for match in answer.matches:
+            lines.extend([f"**{_md(_source(match.source))}**", "", f"> {_md(match.quote)}", ""])
+        if answer.note:
+            lines.append(_md(answer.note))
     return "\n".join(lines).rstrip() + "\n"
 
 

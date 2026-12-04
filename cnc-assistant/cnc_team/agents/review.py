@@ -14,6 +14,8 @@ def _with_issues(request: ReviewInput, issues: list[Issue]) -> ReviewOutput:
 
 def run(request: ReviewInput, *, files: RunFiles) -> ReviewOutput:
     """Возвращает либо согласованные переходы и контроль, либо замечания к маршруту."""
+    if request.rules.requires_engineering_review:
+        return ReviewOutput(context=request.context, status="needs_engineer", issues=request.rules.issues)
     if request.route.status != "proposed":
         return ReviewOutput(context=request.context, status=request.route.status, issues=request.route.issues)
     if request.geometry.requires_engineering_review:

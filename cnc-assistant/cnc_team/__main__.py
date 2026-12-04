@@ -89,6 +89,28 @@ def run_one(args):
     print(args.out / "response.json")
 
 
+def ask_rules(args):
+    context, manifest = read_run(args.run)
+    base, _, _ = initial_requests(context, manifest)
+    request = c.RulesInput.model_validate({**base.model_dump(), "question_method": args.method,
+                                          "technologist_question": args.question})
+    with new_directory(args.out) as out:
+        output = agents.bind(RunFiles(args.data.resolve(), manifest, out)).rules(request)
+        validate_response(request, output, c.RulesOutput)
+        (out / "request.json").write_text(request.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        (out / "response.json").write_text(output.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    answer = output.question_answer
+    print(f"{answer.method} · {answer.status}")
+    for rule in answer.matches:
+        print(f"{rule.source.file_id} / {rule.source.locator} — {rule.quote}")
+    if answer.note:
+        print(answer.note)
+    if output.issues:
+        print("В этой редакции есть вопросы к технологу. Основания приведены в response.json.")
+    print(args.out / "response.json")
+    return 0 if answer.status in {"answered", "no_answer"} else 2
+
+
 def review_and_export(args):
     context, manifest = read_run(args.run)
     request = c.ReviewInput.model_validate_json(args.request.read_bytes())
@@ -139,8 +161,16 @@ def run_workflow(args):
             payload = json.loads(args.request.read_bytes())
             if not isinstance(payload, dict) or c.RunContext.model_validate(payload.get("context")) != context:
                 raise ValueError("Вход агента 3 и манифест должны принадлежать одному запуску.")
+            rules_in, geometry_in, _ = initial_requests(context, manifest)
+            if args.read_rules:
+                registered_job = rules_in.model_dump()["job"]
+                if "job" in payload and c.Job.model_validate(payload["job"]).model_dump() != registered_job:
+                    raise ValueError("Задание для выбора правил расходится с зарегистрированным A03.")
+                parsed_rules = roles.rules(rules_in)
+                validate_response(rules_in, parsed_rules, c.RulesOutput)
+                payload["job"] = registered_job
+                payload["rules"] = parsed_rules.model_dump()
             if args.read_step:
-                _, geometry_in, _ = initial_requests(context, manifest)
                 geometry = roles.geometry(geometry_in)
                 validate_response(geometry_in, geometry, c.GeometryOutput)
                 payload["geometry"] = geometry.model_dump()
@@ -153,6 +183,8 @@ def run_workflow(args):
                 for snapshot in (payload, payload["rules"], payload["geometry"], payload["forecast"]):
                     snapshot["context"] = context
                 plan = c.RouteInput.model_validate({**payload, "unavailable_machine_ids": ids})
+            if args.read_rules:
+                write_trace("rules", 1, rules_in.model_copy(update={"context": context}), plan.rules)
             if args.read_step:
                 write_trace("geometry", 1, geometry_in.model_copy(update={"context": context}), plan.geometry)
             for name, model in (("context", plan.context), ("manifest", manifest)):
@@ -197,6 +229,12 @@ def main(argv=None):
     single.add_argument("--data", required=True, type=Path)
     single.add_argument("--request", required=True, type=Path)
     single.add_argument("--out", required=True, type=Path)
+    ask = cmd.add_parser("ask-rules", help="Найти в A04 пункты по вопросу технолога")
+    ask.add_argument("--run", required=True, type=Path)
+    ask.add_argument("--data", required=True, type=Path)
+    ask.add_argument("--question", required=True)
+    ask.add_argument("--method", choices=("search", "alice"), default="search")
+    ask.add_argument("--out", required=True, type=Path)
     pair = cmd.add_parser("review-export", help="Проверить маршрут агентом 4 и выпустить карты агентом 5")
     pair.add_argument("--run", required=True, type=Path, help="Каталог с context.json и manifest.json")
     pair.add_argument("--data", required=True, type=Path, help="Распакованный комплект участника")
@@ -208,6 +246,8 @@ def main(argv=None):
     routed.add_argument("--data", required=True, type=Path, help="Распакованный комплект участника")
     routed.add_argument("--request", required=True, type=Path, help="JSON с результатами ролей 1, 2 и 6 для агента 3")
     routed.add_argument("--out", required=True, type=Path, help="Новый каталог результата")
+    routed.add_argument("--read-rules", action="store_true",
+                        help="Прочитать A04 и инструкции A07_01 агентом 1. Поле rules в --request необязательно.")
     routed.add_argument("--read-step", action="store_true",
                         help="Запустить агента 2 по A01/A02. В --request нужны правила и прогноз, геометрия необязательна")
     routed.add_argument("--unavailable", nargs="+", action="extend", default=[], metavar="ID",
@@ -241,6 +281,8 @@ def main(argv=None):
             else:
                 output = run_example(args.out)
             print(f"Учебный обмен завершён: {output.context.run_id}  {args.out}")
+        elif args.command == "ask-rules":
+            return ask_rules(args)
         elif args.command == "review-export":
             return review_and_export(args)
         elif args.command in {"run", "route-export"}:

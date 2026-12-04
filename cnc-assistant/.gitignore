@@ -5,6 +5,7 @@ __pycache__/
 dist/
 build/
 .env
+.env.local
 runs/
 local-data/
 .pytest_cache/

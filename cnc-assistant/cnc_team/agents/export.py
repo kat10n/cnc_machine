@@ -48,7 +48,11 @@ def run(request: ExportInput, *, files: RunFiles) -> ExportOutput:
     sources = files.output_dir / "sources"
     sources.mkdir()
     source_links = {}
-    for file_id in ("A01", "A02"):
+    file_ids = ["A01", "A02"]
+    if request.rules.extractor_version:
+        rule_files = {rule.source.file_id for rule in request.rules.rules}
+        file_ids.extend(key for key in ("A04", "A07_01") if key in rule_files)
+    for file_id in file_ids:
         suffix = Path(files.manifest.files[file_id].path).suffix.lower()
         target = sources / f"{file_id}{suffix}"
         target.write_bytes(files.read(file_id))
