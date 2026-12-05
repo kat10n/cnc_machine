@@ -19,7 +19,8 @@ import { ToastProvider, useToast } from './components/Toast';
 import { OfflineBar, StateBlock } from './components/States';
 import { SourceLink } from './components/SourceLink';
 import { WorkDialog } from './components/WorkDialog';
-import { IconDoc, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
+import { InstallPage, installUrl } from './features/install/InstallPage';
+import { IconDoc, IconDownload, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
 
 const views: Record<ViewKind, string> = {
   route: 'Маршрут',
@@ -100,6 +101,7 @@ function Workspace() {
   const stopped =
     run?.status === 'blocked' || run?.status === 'needs_engineer' || run?.status === 'failed';
   const summary = result?.documents.find((d) => d.kind === 'input_summary');
+  const availableViews = (Object.keys(views) as ViewKind[]).filter(v => v !== 'comparison' || run?.parent_run_id);
   useEffect(() => {
     document.title =
       (run ? run.part_id + ' · ' + views[screen.view] : 'Рабочее место') + ' — ЧПУ.Технолог';
@@ -115,16 +117,21 @@ function Workspace() {
             ЧПУ<span>.ТЕХНОЛОГ</span>
           </span>
           <div className="mast-actions">
-            <button className="mast-history" aria-label="История" onClick={() => setHistory(true)}>
+            <button className="mast-history" title="История" aria-label="История" onClick={() => setHistory(true)}>
               <IconHistory size={17} />
               История
             </button>
-            {run && (
-              <button className="accent-action" onClick={() => setDialog('upload')}>
-                <IconUpload size={16} />
-                Загрузить ZIP
-              </button>
-            )}
+            <button className="accent-action" title="Загрузить ZIP" aria-label="Загрузить ZIP" onClick={() => {
+              const file = document.querySelector<HTMLInputElement>('.entry input[type="file"]');
+              if (file) file.click();
+              else setDialog('upload');
+            }} disabled={opening && !screen.runId}>
+              <IconUpload size={16} />
+              Загрузить ZIP
+            </button>
+            <a className="mast-download" title="Скачать приложение" aria-label="Скачать приложение" href={installUrl(true)}>
+              <IconDownload size={18} /> Скачать приложение
+            </a>
           </div>
         </div>
       </header>
@@ -158,9 +165,10 @@ function Workspace() {
               </h1>
             </div>
             <nav className="bench-tabs" aria-label="Разделы расчёта">
-              {(Object.keys(views) as ViewKind[])
-                .filter((v) => v !== 'comparison' || run.parent_run_id)
-                .map((v) => (
+              <select aria-label="Раздел расчёта" value={screen.view} onChange={(event) => navigate({ view: event.target.value as ViewKind })}>
+                {availableViews.map(v => <option key={v} value={v}>{views[v]}</option>)}
+              </select>
+              {availableViews.map((v) => (
                   <button
                     key={v}
                     aria-current={screen.view === v ? 'page' : undefined}
@@ -312,6 +320,7 @@ function Workspace() {
   );
 }
 export function App() {
+  if (new URLSearchParams(location.search).get('page') === 'install') return <InstallPage />;
   return (
     <ToastProvider>
       <Workspace />
