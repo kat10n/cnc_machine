@@ -137,6 +137,24 @@ class GeometryTests(unittest.TestCase):
                 observed[rid] = (limits, method.splitlines()[-1])
         self.assertEqual(expected_rows, observed)
 
+    def test_center_distance_is_checked_against_the_named_step_axis(self):
+        data = self.root / "offset"
+        copytree(self.data, data)
+        def add_offset(rows):
+            row = next(r for r in rows if r["element_id"] == "H01" and r["parameter"] == "Диаметр")
+            rows.append(dict(row, requirement_id="OFFSET", feature_type="Расположение",
+                             parameter="Смещение_центров_относительно_H02_макс", nominal_or_limit="200",
+                             lower_deviation="", upper_deviation=""))
+        self.edit_requirements(data, add_offset)
+        self.assertFalse(self.read_geometry(data).requires_engineering_review)
+        for reference, limit in (("H02", "0.01"), ("UNKNOWN", "200"), ("H01", "200")):
+            with self.subTest(reference=reference):
+                self.edit_requirements(data, lambda rows: rows[-1].update(
+                    parameter=f"Смещение_центров_относительно_{reference}_макс", nominal_or_limit=limit))
+                result = self.read_geometry(data)
+                self.assertTrue(result.requires_engineering_review)
+                self.assertIn("OFFSET", result.unmatched_requirement_ids)
+
     def test_conflicting_finished_size_in_a03_stops_card_export(self):
         data = self.root / "changed-assignment"
         copytree(self.data, data)

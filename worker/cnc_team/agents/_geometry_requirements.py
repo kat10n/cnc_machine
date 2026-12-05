@@ -1,11 +1,11 @@
 """Чтение A02. Координаты привязки в мм отделены от допусков и плана измерения."""
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from math import isfinite
+from math import hypot, isfinite
 import re
 
 from ..catalogs import read_table
-from ..contracts import Requirement, SourceRef
+from ..contracts import Feature, Requirement, SourceRef
 from ..runtime import RunFiles
 
 
@@ -20,6 +20,32 @@ class DrawingRow:
 
 def words(text: str) -> str:
     return " ".join(text.replace("_", " ").casefold().replace("ё", "е").split())
+
+
+def offset_reference(parameter: str) -> str | None:
+    match = re.fullmatch(r"смещение центров относительно (.+) макс", parameter.replace("_", " "), re.I)
+    return match[1] if match else None
+
+
+def center_offset_error(req: Requirement, features: dict[str, Feature]) -> str:
+    reference = offset_reference(req.parameter)
+    if reference is None:
+        return ""
+    # A02 separates words with underscores, including in parameter names.
+    targets = [f for key, f in features.items() if words(key) == words(reference)]
+    origin = features.get(req.feature_id)
+    if len(targets) != 1 or origin is None or origin == targets[0]:
+        return f"{req.requirement_id}: нужны два разных однозначно опознанных элемента для смещения центров."
+    target = targets[0]
+    if any(f.center_mm is None or not f.diameter_mm or not f.axis or abs(abs(f.axis[2]) - 1) > 1e-8
+           for f in (origin, target)):
+        return f"{req.requirement_id}: подтвердите цилиндрические оси, перпендикулярные плоскости XY."
+    if words(req.unit or "") not in {"мм", "mm"} or req.upper is None:
+        return f"{req.requirement_id}: укажите верхний предел смещения в миллиметрах."
+    distance = hypot(origin.center_mm[0] - target.center_mm[0], origin.center_mm[1] - target.center_mm[1])
+    if distance > req.upper + 1e-8 or (req.lower is not None and distance < req.lower - 1e-8):
+        return f"{req.requirement_id}: смещение центров {origin.feature_id} и {target.feature_id} в STEP — {distance:g} мм, вне пределов A02."
+    return ""
 
 
 def special_process(*fields: str) -> str | None:

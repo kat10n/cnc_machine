@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from ..contracts import Feature, Inspection, Issue, Requirement, ReviewInput, SourceRef
-from ._geometry_requirements import special_process
+from ._geometry_requirements import center_offset_error, offset_reference, special_process
 
 
 ENGINEER_CODES = {
@@ -156,6 +156,9 @@ def _method(req: Requirement, row: dict[str, str], instrument: dict[str, str]) -
             return "Построить цилиндр по точкам отверстия на КИМ и определить его диаметр."
         if parameter in _STEP_DIAMETERS:
             return "Построить цилиндр по точкам стенки ступени на КИМ и определить его диаметр."
+        if reference := offset_reference(req.parameter):
+            return (f"В системе баз A02 определить на КИМ центры {req.feature_id} и {reference} "
+                    "в плоскости XY. Вычислить смещение √(ΔX² + ΔY²) и сравнить с пределом.")
         if parameter.endswith((" оси", " центра")):
             return f"Определить на КИМ координату «{req.parameter}» относительно баз из A02."
         if parameter.startswith("радиус"):
@@ -280,7 +283,8 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
             issue("A02_UNSUPPORTED", f"{key}: подтвердите переход и контроль для «{special}».", "A02", key)
             continue
         feature = features[req.feature_id]
-        geometry_error = _geometry_error(req, feature, row, request.geometry.bounds_mm)
+        geometry_error = (center_offset_error(req, features)
+                          or _geometry_error(req, feature, row, request.geometry.bounds_mm))
         if geometry_error:
             issue("GEOMETRY_A02_MISMATCH", geometry_error, "A02", key)
             continue

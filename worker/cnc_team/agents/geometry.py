@@ -6,7 +6,7 @@ import re
 
 from ..contracts import Feature, GeometryInput, GeometryOutput, Issue, SizeMM, SourceRef
 from ..runtime import RunFiles
-from ._geometry_requirements import DrawingRow, read_requirements, special_process, words
+from ._geometry_requirements import DrawingRow, center_offset_error, offset_reference, read_requirements, special_process, words
 from ._step_geometry import EPS, Candidate, StepGeometry, read_step
 
 
@@ -151,6 +151,9 @@ def _agrees(row: DrawingRow, candidate: Candidate) -> bool:
         return unit in {"mm", "мм"}
     if unit not in ("mm", "мм"):
         return False
+    if offset_reference(req.parameter):
+        # Check the distance once both independently matched STEP features are known.
+        return candidate.family in {"hole", "counterbore"}
     value = _design_dimension(parameter, candidate)
     if value is None:
         return False
@@ -194,7 +197,7 @@ def _candidates(rows: list[DrawingRow], shape: StepGeometry) -> tuple[list[int],
         if special:
             return [], (f"{row.requirement.requirement_id}: «{special}» требует отдельного перехода "
                         "и контроля. Уточните способ обработки этого элемента")
-    feature_types = {row.feature_type for row in rows} - {"шероховатость", "допуск формы"}
+    feature_types = {row.feature_type for row in rows} - {"шероховатость", "допуск формы", "расположение"}
     families = {_family(label) for label in feature_types}
     if None in families:
         return [], "неизвестный вид элемента A02: " + ", ".join(sorted(feature_types))
@@ -302,6 +305,12 @@ def run(request: GeometryInput, *, files: RunFiles) -> GeometryOutput:
 
     features = [_as_feature(key, _drawing_entry(shape.candidates[i], groups[key]), request.step_file)
                 for key, i in matches.items() if key not in rejected]
+    by_id = {f.feature_id: f for f in features}
+    for row in rows:
+        if error := center_offset_error(row.requirement, by_id):
+            questions.append(error)
+            rejected.add(row.requirement.feature_id)
+    features = [f for f in features if f.feature_id not in rejected]
     # Для элемента STEP без требований технолог должен уточнить обработку и контроль.
     used_keys = set(groups)
     for i, candidate in enumerate(shape.candidates):
