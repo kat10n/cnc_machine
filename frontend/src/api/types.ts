@@ -208,7 +208,7 @@ export interface Rule {
 
 export interface RuleQuestionAnswer {
   question: string;
-  method: 'search' | 'alice';
+  method: 'search' | 'local' | 'alice';
   model_id: string;
   status: 'answered' | 'no_answer' | 'unavailable' | 'invalid_response';
   matches: Rule[];

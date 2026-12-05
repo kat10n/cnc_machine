@@ -5,3 +5,4 @@ dist
 Makefile
 .git
 .gitignore
+release/

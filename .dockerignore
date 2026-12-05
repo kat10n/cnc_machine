@@ -12,3 +12,4 @@ local-data
 dist
 build
 *.log
+frontend/release/

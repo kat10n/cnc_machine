@@ -1,0 +1,156 @@
+import { useEffect, useRef } from 'react';
+import type { OperationView, RunResult } from '../../api/types';
+import { artifactUrl } from '../../api/client';
+import { IconArrowRight, IconDoc, IconDownload, IconLayers } from '../../components/Icons';
+import { operationKey } from './RouteTable';
+import { statusLabel } from '../../components/StatusBadge';
+
+interface Props {
+  result: RunResult;
+  selected: OperationView | null;
+  names: Map<string, string>;
+  onSelect: (v: OperationView) => void;
+  onDetail: () => void;
+  onDocuments: () => void;
+}
+export function RouteBoard({ result, selected, names, onSelect, onDetail, onDocuments }: Props) {
+  const track = useRef<HTMLDivElement>(null);
+  const ops = result.operations;
+  const index = selected ? ops.indexOf(selected) : -1;
+  useEffect(() => {
+    const el = track.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (el && track.current) {
+      const list = track.current,
+        left = el.offsetLeft;
+      if (left < list.scrollLeft) list.scrollLeft = left;
+      else if (left + el.offsetWidth > list.scrollLeft + list.clientWidth)
+        list.scrollLeft = left + el.offsetWidth - list.clientWidth;
+    }
+  }, [index]);
+  const name = (v: OperationView) =>
+    names.get(v.operation.operation_code) ||
+    v.transitions[0]?.description.split('. ')[0] ||
+    v.operation.operation_code;
+  const route = result.documents.find((d) => d.kind === 'route_card');
+  const card = selected?.documents.find(
+    (d) => d.kind === 'operation_card' && d.operation_numbers.includes(selected.operation.number),
+  );
+  const inspection = selected?.documents.find((d) => d.kind === 'inspection_card');
+  const count = new Set(ops.map((v) => v.operation.workstation_id)).size;
+  const times = ops.map(({ operation }) => operation.piece_min);
+  const pieceTime =
+    result.run.status === 'completed' &&
+    times.length &&
+    times.every((time): time is number => typeof time === 'number' && Number.isFinite(time))
+      ? times.reduce((total, time) => total + time, 0)
+      : null;
+  return (
+    <div className="route-board">
+      <section className="readouts" aria-label="Сводка маршрута">
+        <div title="Сумма штучного времени операций. Подготовка партии и ожидания в эту величину не входят.">
+          <span>Штучное время по маршруту</span>
+          <strong>
+            {pieceTime === null
+              ? '—'
+              : pieceTime.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' мин'}
+          </strong>
+        </div>
+        <div>
+          <span>Рабочие места</span>
+          <strong>{count}</strong>
+        </div>
+        <div>
+          <span>Статус</span>
+          <strong className={'readout-status ' + result.run.status}>
+            {result.run.status === 'completed' ? 'Маршрут готов' : statusLabel(result.run.status)}
+          </strong>
+        </div>
+      </section>
+      {ops.length > 0 && (
+        <section className="board-block">
+          <header className="block-head">
+            <h2>Маршрут изготовления</h2>
+            <div className="sequence-nav">
+              <span>
+                {index + 1} / {ops.length}
+              </span>
+              <button
+                aria-label="Предыдущая операция"
+                disabled={index <= 0}
+                onClick={() => onSelect(ops[index - 1]!)}
+              >
+                ←
+              </button>
+              <button
+                aria-label="Следующая операция"
+                disabled={index >= ops.length - 1}
+                onClick={() => onSelect(ops[index + 1]!)}
+              >
+                →
+              </button>
+            </div>
+          </header>
+          <div className="sequence" ref={track} aria-label="Последовательность операций">
+            {ops.map((v) => (
+              <button
+                key={operationKey(v)}
+                className="op-tile"
+                aria-pressed={v === selected}
+                onClick={() => onSelect(v)}
+              >
+                <small>ОП. {v.operation.number}</small>
+                <strong>{name(v)}</strong>
+                <span>
+                  <i />
+                  {v.operation.workstation_id}
+                </span>
+              </button>
+            ))}
+          </div>
+          {selected && (
+            <div className="selected-op">
+              <div className="selected-head">
+                <span className="op-index">{selected.operation.number}</span>
+                <h3>{name(selected)}</h3>
+              </div>
+              <p>{selected.transitions[0]?.description || selected.operation.setup}</p>
+              <button className="technical-link" onClick={onDetail}>
+                Переходы, режимы и контроль <IconArrowRight size={15} />
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {result.documents.length > 0 && (
+        <section className="board-block outputs">
+          <header className="block-head">
+            <h2>Выходные документы</h2>
+            <button className="technical-link" onClick={onDocuments}>
+              Все {result.documents.length} <IconArrowRight size={14} />
+            </button>
+          </header>
+          <div className="document-pills">
+            {route && (
+              <a href={artifactUrl(result.run.run_id, route.artifact_id)}>
+                <IconDownload size={16} />
+                Маршрутная карта
+              </a>
+            )}
+            {card && (
+              <a href={artifactUrl(result.run.run_id, card.artifact_id)}>
+                <IconDoc size={16} />
+                ОК {selected?.operation.number}
+              </a>
+            )}
+            {inspection && (
+              <a href={artifactUrl(result.run.run_id, inspection.artifact_id)}>
+                <IconLayers size={16} />
+                ОК-ТК {inspection.operation_numbers.join(', ')}
+              </a>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -8,13 +8,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "build:windows": "npm run build && node desktop/build.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "d3-dsv": "^3.0.2",
+    "occt-import-js": "0.0.23",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@types/d3-dsv": "^3.0.7",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.0",

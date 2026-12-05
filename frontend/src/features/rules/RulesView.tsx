@@ -23,7 +23,7 @@ function Clauses({ runId, rules }: { runId: string; rules: Rule[] }) {
 
 export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput | null }) {
   const [question, setQuestion] = useState('');
-  const [method, setMethod] = useState<'search' | 'alice'>('search');
+  const [method, setMethod] = useState<'search' | 'local'>('search');
   const [answer, setAnswer] = useState<RuleQuestionAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ code: string | null; text: string } | null>(null);
@@ -65,8 +65,7 @@ export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput
       </div>
       <div className="card__body stack">
         <p className="small muted">
-          Поиск по правилам агента 1. Режим «search» работает без внешних моделей и доступен
-          офлайн; «alice» использует серверную конфигурацию.
+          Задайте вопрос по правилам цеха из файла A04.
         </p>
         <div className="field">
           <label className="field__label" htmlFor="rule-question">
@@ -96,10 +95,10 @@ export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput
             <button
               type="button"
               className="segmented__item"
-              aria-pressed={method === 'alice'}
-              onClick={() => setMethod('alice')}
+              aria-pressed={method === 'local'}
+              onClick={() => setMethod('local')}
             >
-              Alice
+              Модель на сервере
             </button>
           </div>
           <button

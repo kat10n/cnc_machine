@@ -212,7 +212,7 @@ export const api = {
 
   askRuleQuestion(
     runId: string,
-    body: { question: string; method: 'search' | 'alice' },
+    body: { question: string; method: 'search' | 'local' | 'alice' },
     signal?: AbortSignal,
   ): Promise<RulesOutput> {
     return request(

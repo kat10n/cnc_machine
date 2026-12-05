@@ -104,52 +104,14 @@ export function Landing({ onCreated }: Props) {
 
   return (
     <div className="hero">
-      <section className="hero__copy">
-        <span className="hero__mark">Т1 · ЧПУ</span>
-        <h1 className="hero__title">Рабочее место технолога</h1>
-        <p className="hero__lead">
-          Загрузите комплект детали — система проведёт его через шесть ролей, назначит операции на
-          доступные станки с учётом прогноза и выпустит комплект технологических карт.
-        </p>
-        <ul className="hero__points">
-          <li className="hero__point">
-            <span className="hero__point-index">1</span>
-            <span>
-              Маршрут с обоснованием выбора станка и причинами отсева кандидатов.
-            </span>
-          </li>
-          <li className="hero__point">
-            <span className="hero__point-index">2</span>
-            <span>
-              Индекс риска на 24 часа по каждому станку — отдельно от доступности из смены.
-            </span>
-          </li>
-          <li className="hero__point">
-            <span className="hero__point-index">3</span>
-            <span>
-              Изменение цеха даёт дочерний расчёт и сравнение версий по устойчивому ключу операции.
-            </span>
-          </li>
-        </ul>
-      </section>
-
       <form
         className="form-card"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
-        aria-labelledby="new-run-title"
+        aria-label="Новый расчёт"
       >
-        <header className="form-card__head">
-          <h2 className="form-card__title" id="new-run-title">
-            Новый расчёт
-          </h2>
-          <p className="small muted">
-            Сервер распознаёт содержимое архива. Имя файла не считается обозначением детали.
-          </p>
-        </header>
-
         <div
           className={`dropzone${bundle ? ' dropzone--filled' : ''}`}
           onDragOver={(event) => {

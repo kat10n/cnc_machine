@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Т1">
-  <rect width="32" height="32" rx="7" fill="#E30613"/>
-  <path d="M7.6 10.2h7.1v2.9h-2v8.7h3.9v2.9H5.9v-2.9h4.2v-8.7H7.6z" fill="#fff"/>
-  <path d="M21.9 14.6h1.9l.1 1.5c.7-1.1 1.8-1.8 3.2-1.8v2.6c-2 .1-3.1 1.2-3.1 3.4v3.4h-2.6v-9.1z" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ЧПУ.Технолог">
+  <rect width="32" height="32" rx="6" fill="#172024"/>
+  <g fill="none" stroke="#fff9ec" stroke-width="1.6" stroke-linejoin="round">
+    <path d="m16 6 10 6-10 6-10-6z"/><path d="m6 16 10 6 10-6M6 20l10 6 10-6"/>
+  </g>
 </svg>
