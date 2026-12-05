@@ -2,22 +2,28 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { IconClose } from './Icons';
 export function WorkDialog({
   title,
+  className = '',
   onClose,
   children,
 }: {
   title: string;
+  className?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
+    const opener = document.activeElement;
     el?.showModal();
-    return () => el?.close();
+    return () => {
+      el?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
-      className="work-dialog"
+      className={`work-dialog ${className}`.trim()}
       aria-label={title}
       ref={ref}
       onCancel={onClose}

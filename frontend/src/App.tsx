@@ -3,7 +3,6 @@ import { api, errorText, sourceUrl } from './api/client';
 import type { RunRecord, ViewKind } from './api/types';
 import { useRunData } from './hooks/useRunData';
 import { readScreenState, writeScreenState, type ScreenState } from './lib/url';
-import { dateTimeMsk } from './lib/format';
 import { Landing } from './features/new-run/Landing';
 import { operationKey } from './features/route/RouteTable';
 import { RouteBoard } from './features/route/RouteBoard';
@@ -115,7 +114,6 @@ function Workspace() {
             </i>
             ЧПУ<span>.ТЕХНОЛОГ</span>
           </span>
-          {run && <span className="mast-project">{run.part_id}</span>}
           <div className="mast-actions">
             <button className="mast-history" aria-label="История" onClick={() => setHistory(true)}>
               <IconHistory size={17} />
@@ -158,14 +156,6 @@ function Workspace() {
                   ? 'Пересчёт маршрута'
                   : 'Технологический процесс'}
               </h1>
-              <div className="project-version">
-                <b>
-                  <span className="compact-part">{run.part_id} · </span>
-                  {run.mode === 'fixture' ? 'Учебный расчёт · ' : 'Версия · '}
-                  {run.revision}
-                </b>
-                <span>{dateTimeMsk(run.created_at)}</span>
-              </div>
             </div>
             <nav className="bench-tabs" aria-label="Разделы расчёта">
               {(Object.keys(views) as ViewKind[])
