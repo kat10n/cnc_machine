@@ -100,7 +100,7 @@ Function ChooseMode
   Pop $0
   ${NSD_CreateRadioButton} 0 60u 100% 14u "На этом компьютере"
   Pop $LocalRadio
-  ${NSD_CreateLabel} 14u 79u 93% 28u "Устанавливает приложение и службы расчёта Windows. Docker не нужен."
+  ${NSD_CreateLabel} 14u 79u 93% 28u "Устанавливает приложение и службы расчёта локально"
   Pop $0
   ${If} $Mode == "local"
     ${NSD_Check} $LocalRadio
@@ -123,10 +123,10 @@ Function ChooseShortcuts
   !insertmacro MUI_HEADER_TEXT "Ярлыки приложения" "Выберите, откуда удобно запускать ЧПУ.Технолог."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateCheckbox} 0 9u 100% 14u "На рабочем столе"
+  ${NSD_CreateCheckbox} 0 9u 100% 14u "Создать ярлык на рабочем столе"
   Pop $DesktopBox
   ${NSD_SetState} $DesktopBox $DesktopShortcut
-  ${NSD_CreateCheckbox} 0 31u 100% 14u "В меню «Пуск»"
+  ${NSD_CreateCheckbox} 0 31u 100% 14u "Создать ярлык в меню «Пуск»"
   Pop $StartBox
   ${NSD_SetState} $StartBox $StartShortcut
   nsDialogs::Show
