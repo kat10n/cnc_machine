@@ -1,4 +1,4 @@
-"""Build the NSIS installer and its optional offline Windows runtime."""
+"""Build the Windows application and its two-mode NSIS installer."""
 
 import argparse
 import hashlib
@@ -21,6 +21,9 @@ PYTHON_ARCHIVE = f"python-{PYTHON_VERSION}-embed-amd64.zip"
 PYTHON_SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"
 WINSW_RELEASE = "https://github.com/winsw/winsw/releases/download/v2.12.0/"
 WINSW_SHA256 = "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"
+WEBVIEW_PACKAGE = "microsoft.web.webview2.1.0.4370.26.nupkg"
+WEBVIEW_RELEASE = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/"
+WEBVIEW_SHA256 = "1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4"
 
 
 def fetch(url: str, target: Path, sha256: str | None = None) -> Path:
@@ -36,6 +39,30 @@ def fetch(url: str, target: Path, sha256: str | None = None) -> Path:
             if hashlib.file_digest(stream, "sha256").hexdigest() != sha256:
                 raise ValueError(f"Checksum mismatch: {target}")
     return target
+
+
+def build_client(payload: Path, cache: Path) -> None:
+    payload.mkdir()
+    package = fetch(WEBVIEW_RELEASE + WEBVIEW_PACKAGE, cache / WEBVIEW_PACKAGE, WEBVIEW_SHA256)
+    libraries = ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll"]
+    with ZipFile(package) as archive:
+        for library in libraries:
+            (payload / library).write_bytes(archive.read("lib/net462/" + library))
+        (payload / "WebView2Loader.dll").write_bytes(archive.read("runtimes/win-x64/native/WebView2Loader.dll"))
+        (payload / "WebView2-LICENSE.txt").write_bytes(archive.read("LICENSE.txt"))
+
+    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    executable = payload / "CNC Assistant.exe"
+    subprocess.run(
+        [
+            str(compiler), "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+            f"/out:{executable}", *[f"/reference:{payload / library}" for library in libraries],
+            "/reference:System.Net.Http.dll", "/reference:System.Web.Extensions.dll",
+            str(HERE / "Client.cs"),
+        ],
+        check=True,
+    )
+    subprocess.run([executable, "--validate-address", "http://127.0.0.1:8000/"], check=True)
 
 
 def make_payload(payload: Path, cache: Path) -> None:
@@ -95,7 +122,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--makensis", default="makensis.exe", help="Path to the NSIS compiler")
     parser.add_argument("--cache", type=Path, default=DIST / "cache", help="Build download cache")
-    parser.add_argument("--thin-only", action="store_true", help="Build a server-only installer")
     parser.add_argument("--reuse-web-build", action="store_true", help="Use the current frontend/dist")
     args = parser.parse_args()
     if os.name != "nt":
@@ -105,20 +131,26 @@ def main() -> None:
         parser.error("makensis.exe is required. Install NSIS or pass --makensis.")
     DIST.mkdir(parents=True, exist_ok=True)
 
-    output = DIST / ("CNC-Assistant-Thin-Setup.exe" if args.thin_only else "CNC-Assistant-Setup.exe")
+    output = DIST / "CNC-Assistant-Setup.exe"
     with tempfile.TemporaryDirectory(prefix="stage-", dir=DIST) as directory:
         stage = Path(directory)
-        arguments = [compiler, "/INPUTCHARSET", "UTF8", f"/DOUTPUT_FILE={stage / output.name}"]
-        if not args.thin_only:
-            if not args.reuse_web_build:
-                subprocess.run(["npm.cmd", "ci"], cwd=ROOT / "frontend", check=True)
-                subprocess.run(["npm.cmd", "run", "build"], cwd=ROOT / "frontend", check=True)
-            if not (ROOT / "frontend" / "dist" / "index.html").is_file():
-                parser.error("Build the frontend before using --reuse-web-build.")
-            payload = stage / "payload"
-            make_payload(payload, args.cache.resolve())
-            arguments.append(f"/DNATIVE_PAYLOAD={payload}")
-        subprocess.run([*arguments, str(HERE / "setup.nsi")], check=True)
+        if not args.reuse_web_build:
+            subprocess.run(["npm.cmd", "ci"], cwd=ROOT / "frontend", check=True)
+            subprocess.run(["npm.cmd", "run", "build"], cwd=ROOT / "frontend", check=True)
+        if not (ROOT / "frontend" / "dist" / "index.html").is_file():
+            parser.error("Build the frontend before using --reuse-web-build.")
+        node = stage / "node"
+        client = stage / "client"
+        cache = args.cache.resolve()
+        build_client(client, cache)
+        make_payload(node, cache)
+        subprocess.run(
+            [
+                compiler, "/INPUTCHARSET", "UTF8", f"/DOUTPUT_FILE={stage / output.name}",
+                f"/DCLIENT_PAYLOAD={client}", f"/DNATIVE_PAYLOAD={node}", str(HERE / "setup.nsi"),
+            ],
+            check=True,
+        )
         (stage / output.name).replace(output)
     print(output)
 
