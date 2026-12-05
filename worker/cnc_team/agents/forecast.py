@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, FiniteFloat, PositiveFloat, model
 
 from ..contracts import ForecastInput, ForecastMetrics, ForecastOutput, MachineRisk, Probability
 from ..runtime import RunFiles
-from ._forecast_data import CADENCE, MACHINES, PHYSICAL, WARNING, read_failures, read_readings
+from ._forecast_data import CADENCE, MACHINES, PHYSICAL, WARNING, latest_reading, read_failures, read_readings
 
 
 class Logit(BaseModel):
@@ -66,13 +66,8 @@ def run(request: ForecastInput, *, files: RunFiles) -> ForecastOutput:
     for machine in MACHINES:
         previous = history[machine][-1] if history[machine] else None
         added = updates.get(machine, [])
-        reading, source = previous, request.history_file
+        reading, source = latest_reading(history[machine], added, request.history_file, observations)
         if added:
-            last = added[-1]
-            if previous is not None and last.time == previous.time and last != previous:
-                raise ValueError(f"{machine}: несовместимые показания A08 и A10 на {last.time.isoformat()}.")
-            if previous is None or last.time >= previous.time:
-                reading, source = last, observations
             if previous is not None and added[0].time > previous.time:
                 start = added[0]
                 gap = start.time - previous.time

@@ -38,13 +38,17 @@ def _keyword_ids(question: str, candidates: tuple[Rule, ...]) -> tuple[str, ...]
 
 
 def answer_question(method: RuleQuestionMethod, question: str, candidates: tuple[Rule, ...]) -> RuleQuestionAnswer:
-    if method not in ("search", "alice"):
-        raise ValueError("Выберите метод search или alice.")
-    model_id = SEARCH_VERSION if method == "search" else models.ALICE_MODEL
+    if method == "search":
+        model_id, select = SEARCH_VERSION, _keyword_ids
+    elif method == "local":
+        model_id, select = models.local_model_name(), models.select_local_ids
+    elif method == "alice":
+        model_id, select = models.ALICE_MODEL, models.select_model_ids
+    else:
+        raise ValueError("Выберите метод search, local или alice.")
     common = dict(question=question, method=method, model_id=model_id)
     try:
-        ids = (_keyword_ids(question, candidates) if method == "search"
-               else models.select_model_ids(question, candidates))
+        ids = select(question, candidates)
     except models.InvalidResponse as exc:
         return RuleQuestionAnswer(**common, status="invalid_response", note=str(exc))
     except models.SelectionError as exc:

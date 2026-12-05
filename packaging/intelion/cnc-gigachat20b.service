@@ -1,0 +1,10 @@
+[Unit]
+Description=GigaChat 20B local inference
+After=network.target
+[Service]
+WorkingDirectory=/opt/cnc-gigachat
+ExecStart=/opt/cnc-gigachat/build/bin/llama-server -m /opt/cnc-gigachat/model.gguf --alias gigachat20b-q8 --host 127.0.0.1 --port 8081 -c 8192 -np 1 -ngl 99 --jinja
+Restart=on-failure
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

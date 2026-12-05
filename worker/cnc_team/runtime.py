@@ -11,6 +11,7 @@ class RunFiles:
     root: Path
     manifest: DatasetManifest
     output_dir: Path
+    sketch_operations: tuple[str, ...] | None = ()
 
     def read(self, file_id: str) -> bytes:
         return read_verified(self.root, self.manifest, file_id)

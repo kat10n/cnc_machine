@@ -56,7 +56,8 @@ def operation_views(packet: c.ExportInput, index: c.ExportOutput) -> list[Operat
             requirements=[req for req in packet.geometry.requirements if req.requirement_id in requirement_ids],
             inspections=checks,
             documents=[doc for doc in index.documents if linked_numbers.intersection(doc.operation_numbers)
-                       and doc.kind in {"operation_card", "inspection_card"}],
+                       and (doc.kind in {"operation_card", "inspection_card"}
+                            or (doc.kind == "sketch" and op.number in doc.operation_numbers))],
         ))
     return views
 

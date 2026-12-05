@@ -85,6 +85,18 @@ def read_readings(data: bytes, source: str, as_of: datetime) -> dict[str, list[R
             for name, items in by_machine.items()}
 
 
+def latest_reading(history: list[Reading], updates: list[Reading], history_source: str,
+                   update_source: str | None) -> tuple[Reading | None, str | None]:
+    previous = history[-1] if history else None
+    if updates and (previous is None or updates[-1].time >= previous.time):
+        last = updates[-1]
+        if previous is not None and last.time == previous.time and last != previous:
+            raise ValueError(f"{last.machine}: несовместимые показания {history_source} и "
+                             f"{update_source} на {last.time.isoformat()}.")
+        return last, update_source
+    return previous, history_source
+
+
 def read_failures(data: bytes, source: str, as_of: datetime) -> dict[str, list[Failure]]:
     rows = _rows(data, source, {"event_id", "machine_id", "started_at", "ended_at", "event_type"})
     result: dict[str, list[Failure]] = {machine: [] for machine in MACHINES}

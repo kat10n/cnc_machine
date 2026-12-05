@@ -43,6 +43,7 @@ def validate_response(request: c.Message, response: Response, expected: type[Res
                 raise ValueError(f"Проверка ссылается на неизвестную операцию {entry.operation_number}.")
     if isinstance(request, c.ExportInput) and isinstance(response, c.ExportOutput):
         numbers = {op.number for op in request.route.operations}
+        machining = {op.number for op in request.route.operations if op.workstation_id not in {"Q01", "LOG01"}}
         coverage: dict[str, set[str]] = {}
         for doc in response.documents:
             refs = set(doc.operation_numbers)
@@ -50,6 +51,10 @@ def validate_response(request: c.Message, response: Response, expected: type[Res
                 raise ValueError(f"{doc.artifact_id}: ссылка на операцию вне согласованной МК.")
             if doc.kind in ("operation_card", "inspection_card", "sketch") and not refs:
                 raise ValueError(f"{doc.artifact_id}: у карты должен быть номер операции.")
+            if doc.kind == "sketch" and (len(doc.operation_numbers) != 1 or not refs <= machining
+                                         or refs & coverage.get("sketch", set())
+                                         or not doc.artifact_id.endswith(".pdf")):
+                raise ValueError(f"{doc.artifact_id}: ожидается одна PDF-карта для операции обработки.")
             coverage.setdefault(doc.kind, set()).update(refs)
         # Q01 — отдельная ОК контроля, LOG01 — строка перемещения в МК.
         for op in request.route.operations:

@@ -1,0 +1,18 @@
+# Linux workstation. The main UI uses the forwarded Intelion API.
+# The separate local rehearsal API retains the named volume and the model forward.
+services:
+  api:
+    image: localhost/cnc-assistant-api:latest
+    network_mode: host
+    ports: !reset []
+    command: ["python", "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "18082"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18082/health', timeout=2).close()"]
+  pipeline:
+    image: localhost/cnc-assistant-pipeline:latest
+  workplace:
+    extends:
+      file: compose.gpu-workplace.yaml
+      service: workplace
+    environment:
+      CNC_GPU_API_ORIGIN: "${CNC_GPU_API_ORIGIN:-http://127.0.0.1:18181}"

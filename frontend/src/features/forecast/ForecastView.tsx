@@ -1,6 +1,6 @@
 import type { ForecastOutput, RunMode } from '../../api/types';
 import { dateMsk, dateTimeMsk, decimal, percent, probability } from '../../lib/format';
-import { IconAlert, IconInfo } from '../../components/Icons';
+import { IconAlert } from '../../components/Icons';
 import { StateBlock } from '../../components/States';
 
 const isFixture = (mode: RunMode) => mode === 'fixture';
@@ -34,15 +34,14 @@ export function ForecastView({
       <div className="card">
         <div className="card__head">
           <div>
-            <div className="eyebrow">{isFixture(mode) ? 'Учебный прогноз' : 'Прогноз'}</div>
+            {isFixture(mode) && <div className="eyebrow">Учебный прогноз</div>}
             <h2 className="card__title" style={{ marginTop: 4 }}>
-              Индекс риска на 24 часа
+              Риск отказа на {forecast.horizon_hours} ч
             </h2>
           </div>
           <span className="spacer" />
           <div className="row small muted" style={{ gap: 16 }}>
             <span title="Момент среза данных">Срез: {dateTimeMsk(forecast.context.as_of)}</span>
-            <span>Горизонт: {forecast.horizon_hours} ч</span>
             <span>Модель: {forecast.model_version}</span>
             {threshold !== null ? <span>Порог: {probability(threshold)}</span> : null}
           </div>
@@ -115,11 +114,7 @@ export function ForecastView({
             })}
           </div>
 
-          <p className="small muted" style={{ marginTop: 16 }}>
-            <IconInfo size={13} /> Доступность станков из сменного CSV показывается отдельно от
-            индекса: машина может быть исключена при низком риске. Сравнение риска между двумя
-            пригодными станками — в обосновании планировщика на вкладке «Маршрут».
-          </p>
+
         </div>
       </div>
 

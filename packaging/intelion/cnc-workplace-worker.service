@@ -1,0 +1,14 @@
+[Unit]
+Description=CNC pipeline worker
+After=network.target
+[Service]
+User=cnc-workplace
+WorkingDirectory=/opt/cnc-workplace
+Environment=CNC_DATA_DIR=/var/lib/cnc-workplace
+Environment=CNC_LOCAL_MODEL=gigachat20b-q8
+StateDirectory=cnc-workplace
+ExecStart=/opt/cnc-workplace/venv/bin/python -m cnc_team.worker
+Restart=on-failure
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

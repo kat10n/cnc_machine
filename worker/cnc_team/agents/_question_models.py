@@ -1,5 +1,5 @@
 """Выбор номеров пунктов по вопросу технолога через Chat Completions."""
-from http.client import HTTPException, HTTPSConnection, IncompleteRead
+from http.client import HTTPConnection, HTTPException, HTTPSConnection, IncompleteRead
 from ssl import SSLEOFError
 import json
 import os
@@ -9,6 +9,7 @@ from ..contracts import Rule
 
 
 ALICE_MODEL = "aliceai-llm-flash"
+DEFAULT_LOCAL_MODEL = "vikhr-1.5b-q4"
 _TIMEOUT = 30
 _MAX_BYTES = 128 * 1024
 _INSTRUCTION = (
@@ -61,6 +62,8 @@ class InvalidResponse(SelectionError):
 
 
 def _alice_credentials() -> tuple[str, str]:
+    if os.environ.get("CNC_ALLOW_CLOUD") != "1":
+        raise Unconfigured("Облачный режим отключён. Выберите локальную модель или поиск по словам.")
     folder = os.environ.get("YANDEX_FOLDER_ID", "").strip()
     key = os.environ.get("YANDEX_API_KEY", "").strip()
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", folder):
@@ -124,6 +127,30 @@ def _chat(instruction: str, payload: dict, schema_name: str, properties: dict) -
                "OpenAI-Project": folder, "x-data-logging-enabled": "false"}
     connection = HTTPSConnection("ai.api.cloud.yandex.net", timeout=_TIMEOUT)
 
+    return _completion(connection, name, headers, {name, ALICE_MODEL, f"gpt://{ALICE_MODEL}/latest"},
+                       "Alice", instruction, payload, schema_name, properties)
+
+
+def local_model_name() -> str:
+    return os.environ.get("CNC_LOCAL_MODEL", "").strip() or DEFAULT_LOCAL_MODEL
+
+
+def _local_chat(instruction: str, payload: dict, schema_name: str, properties: dict) -> dict:
+    # No proxy, redirect handling, API key or external hostname in the offline transport.
+    name = local_model_name()
+    # Keep the shared handbook first so llama.cpp can reuse its prompt cache between questions.
+    payload = {"excerpts": payload["excerpts"], **payload}
+    for attempt in range(2):
+        connection = HTTPConnection("127.0.0.1", 8081, timeout=120)
+        try:
+            return _completion(connection, name, {"Content-Type": "application/json"}, {name},
+                               "Локальная модель", instruction, payload, schema_name, properties)
+        except _TemporaryFailure:
+            if attempt:
+                raise
+
+
+def _completion(connection, name, headers, allowed_names, provider, instruction, payload, schema_name, properties):
     body = json.dumps({
         "model": name, "temperature": 0, "max_tokens": 512,
         "response_format": {
@@ -144,23 +171,26 @@ def _chat(instruction: str, payload: dict, schema_name: str, properties: dict) -
     try:
         connection.request("POST", "/v1/chat/completions", body, headers)
         response = connection.getresponse()
-        if response.status in (502, 503, 504):
-            raise _TemporaryFailure(f"Alice: сервер вернул HTTP {response.status}.")
+        if response.status in (502, 503, 504) or (provider == "Локальная модель" and response.status == 500):
+            raise _TemporaryFailure(f"{provider}: сервер вернул HTTP {response.status}.")
         if response.status != 200:
-            raise SelectionError(f"Alice: сервер вернул HTTP {response.status}.")
+            raise SelectionError(f"{provider}: сервер вернул HTTP {response.status}.")
         raw = response.read(_MAX_BYTES + 1)
     except TimeoutError:
-        raise _TemporaryFailure("Alice: истекло время ожидания ответа.") from None
+        raise _TemporaryFailure(f"{provider}: истекло время ожидания ответа.") from None
     except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, IncompleteRead, SSLEOFError):
-        raise _TemporaryFailure("Alice: соединение прервано.") from None
+        raise _TemporaryFailure(f"{provider}: соединение прервано.") from None
+    except ConnectionRefusedError:
+        if provider == "Локальная модель":
+            raise SelectionError("Запустите llama-server на 127.0.0.1:8081 или выберите поиск по словам.") from None
+        raise SelectionError(f"{provider}: соединение отклонено.") from None
     except (HTTPException, OSError):
-        raise SelectionError("Alice: не удалось завершить сетевой обмен.") from None
+        raise SelectionError(f"{provider}: не удалось завершить сетевой обмен.") from None
     finally:
         connection.close()
     if len(raw) > _MAX_BYTES:
         raise InvalidResponse("Ответ модели слишком большой.")
-    # AI Studio may return a folder-independent URI for the served revision.
-    return _decode_message(raw, {name, ALICE_MODEL, f"gpt://{ALICE_MODEL}/latest"})
+    return _decode_message(raw, allowed_names)
 
 
 _EVIDENCE_FIELDS = {"answer": {"type": "string"}, "refs": {"type": "array", "items": {"type": "integer"}}}
@@ -213,21 +243,21 @@ def _evidence_ids(review: dict, owners: dict[int, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(owners[ref] for ref in refs))
 
 
-def _verify_selection(question: str, rules: tuple[Rule, ...]) -> tuple[str, ...]:
+def _verify_selection(question: str, rules: tuple[Rule, ...], chat=_chat) -> tuple[str, ...]:
     excerpts, owners = _excerpts(rules)
-    review = _chat(_REVIEW_INSTRUCTION, {"question": question, "excerpts": excerpts},
+    review = chat(_REVIEW_INSTRUCTION, {"question": question, "excerpts": excerpts},
                    "evidence_review", _EVIDENCE_FIELDS)
     if set(review) != {"answer", "refs"}:
         raise InvalidResponse("Неверные поля результата проверки выдержек.")
     return _evidence_ids(review, owners)
 
 
-def _verify_parts(question: str, parts: list[str], rules: tuple[Rule, ...]) -> tuple[str, ...]:
+def _verify_parts(question: str, parts: list[str], rules: tuple[Rule, ...], chat=_chat) -> tuple[str, ...]:
     excerpts, owners = _excerpts(rules)
     fields = {"part": {"type": "integer"}, **_EVIDENCE_FIELDS}
     schema = {"parts": {"type": "array", "items": {"type": "object", "properties": fields,
                        "required": list(fields), "additionalProperties": False}}}
-    review = _chat(_COMPOUND_INSTRUCTION, {"question": question, "parts": parts, "excerpts": excerpts},
+    review = chat(_COMPOUND_INSTRUCTION, {"question": question, "parts": parts, "excerpts": excerpts},
                    "compound_evidence", schema)
     entries = review.get("parts")
     if set(review) != {"parts"} or not isinstance(entries, list) or len(entries) != len(parts):
@@ -243,6 +273,16 @@ def _verify_parts(question: str, parts: list[str], rules: tuple[Rule, ...]) -> t
     if not all(matches.values()):
         return ()
     return tuple(dict.fromkeys(rule_id for i in sorted(matches) for rule_id in matches[i]))
+
+
+def select_local_ids(question: str, candidates: tuple[Rule, ...]) -> tuple[str, ...]:
+    """Сверяет вопрос со всеми выдержками A04 за один запрос на CPU или GPU."""
+    if not candidates:
+        return ()
+    parts = _question_parts(question)
+    if len(parts) > 1:
+        return _verify_parts(question, parts, candidates, _local_chat)
+    return _verify_selection(question, candidates, _local_chat)
 
 
 def select_model_ids(question: str, candidates: tuple[Rule, ...]) -> tuple[str, ...]:

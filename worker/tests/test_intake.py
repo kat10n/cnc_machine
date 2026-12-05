@@ -59,7 +59,7 @@ class IntakeTest(unittest.TestCase):
     def test_rejects_ambiguous_inputs_wrong_part_and_naive_time(self):
         with self.assertRaisesRegex(ValueError, "часовой пояс"):
             build_manifest(self.root, part_id="NP-04", as_of=datetime(2026, 11, 28))
-        with self.assertRaisesRegex(ValueError, "не соответствует"):
+        with self.assertRaisesRegex(ValueError, "A03 для NP-03"):
             build_manifest(self.root, part_id="NP-03")
         (self.root / COMMON_DIR / "A05_01_other.csv").touch()
         with self.assertRaisesRegex(ValueError, "A05_01"):
@@ -69,4 +69,13 @@ class IntakeTest(unittest.TestCase):
         path = self.team / "NP-04_Требования.csv"
         path.write_text(path.read_text().replace("NP-04", "NP-01"))
         with self.assertRaisesRegex(ValueError, "A02, строка 2"):
+            build_manifest(self.root, part_id="NP-04")
+
+    def test_part_identity_survives_directory_rename_but_duplicate_assignment_is_ambiguous(self):
+        self.team.rename(self.root / "Контрольная деталь")
+        manifest = build_manifest(self.root, part_id="NP-04")
+        self.assertEqual(manifest.files["A01"].path, "Контрольная деталь/NP-04.step")
+        self.team.mkdir()
+        (self.team / "NP-04_Задание.docx").touch()
+        with self.assertRaisesRegex(ValueError, "A03 для NP-04.*найдено 2"):
             build_manifest(self.root, part_id="NP-04")

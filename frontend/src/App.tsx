@@ -1,530 +1,321 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { OperationView, RunRecord, ViewKind } from './api/types';
+import { api, errorText, sourceUrl } from './api/client';
+import type { RunRecord, ViewKind } from './api/types';
 import { useRunData } from './hooks/useRunData';
 import { readScreenState, writeScreenState, type ScreenState } from './lib/url';
-import { dateTimeMsk, duration, shortId } from './lib/format';
 import { Landing } from './features/new-run/Landing';
-import { RouteTable, operationKey } from './features/route/RouteTable';
+import { operationKey } from './features/route/RouteTable';
+import { RouteBoard } from './features/route/RouteBoard';
 import { OperationPanel } from './features/route/OperationPanel';
 import { ForecastView } from './features/forecast/ForecastView';
 import { DocumentsView } from './features/documents/DocumentsView';
 import { ComparisonView } from './features/comparison/ComparisonView';
 import { ChangeDialog } from './features/comparison/ChangeDialog';
 import { HistoryPanel } from './features/history/HistoryPanel';
-import { RulesView } from './features/rules/RulesView';
-import { StatusBadge, ModeBadge } from './components/StatusBadge';
+import { isMachine, operationName, useCatalog } from './features/route/useCatalog';
+import { PartViewer } from './features/model/PartViewer';
+import { statusLabel } from './components/StatusBadge';
 import { ToastProvider, useToast } from './components/Toast';
 import { OfflineBar, StateBlock } from './components/States';
 import { SourceLink } from './components/SourceLink';
-import {
-  IconArrowRight,
-  IconCopy,
-  IconHistory,
-  IconInfo,
-  IconPlus,
-  IconRefresh,
-  IconUpload,
-} from './components/Icons';
+import { WorkDialog } from './components/WorkDialog';
+import { IconDoc, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
 
-const VIEW_TITLES: Record<ViewKind, string> = {
+const views: Record<ViewKind, string> = {
   route: 'Маршрут',
   forecast: 'Прогноз',
   documents: 'Документы',
   comparison: 'Сравнение',
-  rules: 'Правила',
 };
 
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <button type="button" className="uuid" onClick={() => void copy()} title={`${label}: ${value}`}>
-      <IconCopy size={11} />
-      {copied ? 'скопировано' : value}
-    </button>
-  );
-}
-
-function WaitingCard({ run }: { run: RunRecord }) {
-  return (
-    <div className="card" style={{ marginTop: 20 }}>
-      <div className="card__body">
-        <div className="row" style={{ marginBottom: 16 }}>
-          <StatusBadge status={run.status} />
-          <span className="small muted">
-            Ожидание {duration(run.created_at)} · страницу можно закрыть, задача
-            продолжится на сервере
-          </span>
-        </div>
-        <div className="progress-line" aria-hidden="true" />
-        <p className="small muted" style={{ marginTop: 16 }}>
-          Сервер не передаёт процент и номер текущего агента. Состояние обновляется каждые
-          несколько секунд; при долгом ожидании проверьте процесс <span className="mono">pipeline</span> на
-          стенде.
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function Workspace() {
-  const [screen, setScreen] = useState<ScreenState>(() => readScreenState());
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [changeOpen, setChangeOpen] = useState(false);
+  const [screen, setScreen] = useState(readScreenState);
+  const [history, setHistory] = useState(false);
+  const [dialog, setDialog] = useState<'upload' | 'change' | 'operation' | null>(null);
+  const [opening, setOpening] = useState(!screen.runId);
+  const [connectionError, setConnectionError] = useState('');
+  const [connectionAttempt, retryConnection] = useState(0);
   const { notify } = useToast();
-
-  useEffect(() => {
-    const onPop = () => {
-      setChangeOpen(false);
-      setScreen(readScreenState());
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+  const navigate = useCallback((patch: Partial<ScreenState>, mode: 'push' | 'replace' = 'push') => {
+    const next = { ...readScreenState(), ...patch };
+    writeScreenState(next, mode);
+    setScreen(next);
+    setDialog(null);
+    setHistory(false);
   }, []);
-
-  const navigate = useCallback(
-    (patch: Partial<ScreenState>, mode: 'push' | 'replace' = 'push') => {
-      // Источник истины — URL: так состояние переживает обновление страницы
-      // и не расходится с историей браузера при двойном рендере.
-      const current = readScreenState();
-      const next = { ...current, ...patch };
-      if (next.runId !== current.runId) setChangeOpen(false);
-      writeScreenState(next, mode);
-      setScreen(next);
-    },
-    [],
-  );
-
-  const withComparison = screen.view === 'comparison';
-  const { run, result, comparison, loading, error, notFound, comparisonError, refresh } = useRunData(
-    screen.runId,
-    withComparison,
-  );
-
-  const operations = result?.operations ?? [];
-
-  const selected = useMemo<OperationView | null>(() => {
-    if (!operations.length) return null;
-    if (!screen.opUid) return operations[0] ?? null;
-    return operations.find((view) => operationKey(view) === screen.opUid) ?? operations[0] ?? null;
-  }, [operations, screen.opUid]);
-
-  const documents = result?.documents ?? [];
-
-  const tabs = useMemo<ViewKind[]>(() => {
-    const base: ViewKind[] = ['route', 'forecast', 'documents', 'rules'];
-    return run?.parent_run_id ? [...base.slice(0, 3), 'comparison', ...base.slice(3)] : base;
-  }, [run?.parent_run_id]);
-
   useEffect(() => {
-    document.title = run ? `${run.part_id} · ${VIEW_TITLES[screen.view]} — Т1` : 'Т1 · Рабочее место технолога';
-  }, [run, screen.view]);
-
-  const openRun = useCallback(
-    (runId: string, opUid: string | null = null) => {
-      setHistoryOpen(false);
-      navigate({ runId, view: 'route', opUid });
-    },
-    [navigate],
+    const pop = () => {
+      setScreen(readScreenState());
+      setDialog(null);
+      setHistory(false);
+    };
+    window.addEventListener('popstate', pop);
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
+  useEffect(() => {
+    if (readScreenState().runId) return;
+    setOpening(true);
+    setConnectionError('');
+    const abort = new AbortController();
+    api
+      .listRuns(1, 0, abort.signal)
+      .then((list) => {
+        if (!abort.signal.aborted && !readScreenState().runId && list[0])
+          navigate(
+            {
+              runId: list[0].run_id,
+              view: list[0].parent_run_id ? 'comparison' : 'route',
+              opUid: null,
+            },
+            'replace',
+          );
+      })
+      .catch((reason) => {
+        if (!abort.signal.aborted) setConnectionError(errorText(reason));
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setOpening(false);
+      });
+    return () => abort.abort();
+  }, [navigate, connectionAttempt]);
+  const { run, result, comparison, loading, error, comparisonError, refresh } = useRunData(
+    screen.runId,
+    screen.view === 'comparison',
   );
-
-  const body = (() => {
-    if (!screen.runId) {
-      return (
-        <div className="page page--narrow">
-          <Landing
-            onCreated={(created) => {
-              notify({ tone: 'ok', title: 'Расчёт запущен', text: `${created.part_id} · ${created.revision}` });
-              navigate({ runId: created.run_id, view: 'route', opUid: null });
-            }}
-          />
-        </div>
-      );
-    }
-
-    if (!run && loading) {
-      return (
-        <div className="page">
-          <div className="progress-line" aria-hidden="true" />
-        </div>
-      );
-    }
-
-    if (!run && error) {
-      return (
-        <div className="page page--narrow">
-          <StateBlock
-            tone="danger"
-            title={notFound ? 'Запуск не найден' : 'Не удалось загрузить расчёт'}
-            text={error}
-            actions={
-              <>
-                {!notFound ? <button type="button" className="btn btn--secondary" onClick={refresh}>Проверить снова</button> : null}
-                <button type="button" className="btn btn--primary" onClick={() => navigate({ runId: null, view: 'route', opUid: null })}>
-                  Новый расчёт
-                </button>
-              </>
-            }
-          />
-        </div>
-      );
-    }
-
-    if (!run) return null;
-
-    const waiting = run.status === 'queued' || run.status === 'running';
-    const failed = run.status === 'failed';
-
-    return (
-      <div className="page">
-        <div className="stack">
-          <section className="runbar" aria-label="Сведения о расчёте">
-            <div className="runbar__id">
-              <div className="runbar__part">
-                {run.part_id}
-                <span className="runbar__rev">{run.revision}</span>
-                <ModeBadge mode={run.mode} />
-                <StatusBadge status={run.status} />
-              </div>
-              <div className="runbar__meta">
-                <span className="runbar__meta-item">Создан {dateTimeMsk(run.created_at)}</span>
-                {result?.context ? (
-                  <span className="runbar__meta-item">
-                    Срез прогноза {dateTimeMsk(result.context.as_of)}
-                  </span>
-                ) : null}
-                {result?.job ? (
-                  <span className="runbar__meta-item">
-                    {result.job.material} · партия {result.job.lot_size}
-                  </span>
-                ) : null}
-                {result?.attempts ? (
-                  <span className="runbar__meta-item">попыток планирования: {result.attempts}</span>
-                ) : null}
-                {run.parent_run_id ? (
-                  <button
-                    type="button"
-                    className="btn btn--quiet"
-                    onClick={() => openRun(run.parent_run_id as string)}
-                  >
-                    родитель {shortId(run.parent_run_id)}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-            <span className="runbar__spacer" />
-            <div className="runbar__actions">
-              <CopyButton value={run.run_id} label="UUID запуска" />
-              <button type="button" className="btn btn--ghost" onClick={refresh} disabled={loading}>
-                <IconRefresh size={14} /> Обновить
-              </button>
-              <button type="button" className="btn btn--secondary" onClick={() => setHistoryOpen(true)}>
-                <IconHistory size={14} /> История
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary"
-                disabled={!['completed', 'blocked', 'needs_engineer'].includes(run.status)}
-                title={
-                  ['completed', 'blocked', 'needs_engineer'].includes(run.status)
-                    ? 'Загрузить CSV изменения цеха'
-                    : 'Пересчёт доступен после сохранённого результата'
-                }
-                onClick={() => setChangeOpen(true)}
-              >
-                <IconUpload size={14} /> Изменение цеха
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => navigate({ runId: null, view: 'route', opUid: null })}
-              >
-                <IconPlus size={14} /> Новый расчёт
-              </button>
-            </div>
-          </section>
-
-          {error ? <OfflineBar message={error} onRetry={refresh} /> : null}
-
-          <nav className="tabs" role="tablist" aria-label="Разделы результата">
-            {tabs.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                className="tab"
-                aria-selected={screen.view === tab}
-                onClick={() => navigate({ view: tab, opUid: tab === 'route' ? screen.opUid : null })}
-              >
-                {VIEW_TITLES[tab]}
-                {tab === 'route' && operations.length ? (
-                  <span className="tab__count">{operations.length}</span>
-                ) : null}
-                {tab === 'documents' && documents.length ? (
-                  <span className="tab__count">{documents.length}</span>
-                ) : null}
-                {tab === 'comparison' && comparison?.changes.length ? (
-                  <span className="tab__count">{comparison.changes.length}</span>
-                ) : null}
-              </button>
-            ))}
-          </nav>
-
-          {waiting ? <WaitingCard run={run} /> : null}
-
-          {failed ? (
-            <StateBlock
-              tone="danger"
-              title="Расчёт завершился технической ошибкой"
-              code={run.error_code}
-              text={run.reason ?? 'Сервер не передал описание ошибки.'}
-              actions={
-                <>
-                  {run.parent_run_id ? (
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={() => openRun(run.parent_run_id as string)}
-                    >
-                      Открыть предыдущую версию
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn--primary"
-                    onClick={() => navigate({ runId: null, view: 'route', opUid: null })}
-                  >
-                    Создать новый расчёт
-                  </button>
-                </>
-              }
-            />
-          ) : null}
-
-          {run.status === 'blocked' || run.status === 'needs_engineer' ? (
-            <StateBlock
-              tone={run.status === 'blocked' ? 'danger' : 'warn'}
-              title={run.status === 'blocked' ? 'Расчёт заблокирован' : 'Требуется решение технолога'}
-              code={run.error_code}
-              text={run.reason ?? 'Причина передана в замечаниях ниже.'}
-              actions={
-                <>
-                  {run.parent_run_id ? (
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={() => openRun(run.parent_run_id as string)}
-                    >
-                      Открыть прежний комплект
-                    </button>
-                  ) : null}
-                </>
-              }
-            />
-          ) : null}
-
-          {screen.view === 'route' ? (
-            <div className="workspace">
-              <div className="workspace__main">
-                <div className="card card--flush">
-                  <div className="card__head">
-                    <h2 className="card__title">Маршрут</h2>
-                    <span className="spacer" />
-                    <span className="small muted">
-                      {operations.length ? `${operations.length} операций` : 'нет операций'}
-                    </span>
-                  </div>
-                  {operations.length ? (
-                    <RouteTable
-                      operations={operations}
-                      issues={result?.issues ?? []}
-                      selectedKey={selected ? operationKey(selected) : null}
-                      onSelect={(view) => navigate({ opUid: operationKey(view) }, 'replace')}
-                    />
-                  ) : (
-                    <div className="empty">
-                      <IconInfo size={20} />
-                      <div className="empty__title">
-                        {waiting ? 'Расчёт ещё идёт' : 'Маршрут не сформирован'}
-                      </div>
-                      <p className="empty__text">
-                        {waiting
-                          ? 'Операции появятся после завершения расчёта.'
-                          : 'Посмотрите замечания расчёта и вкладку «Прогноз».'}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {result?.issues.length ? (
-                  <div className="card">
-                    <div className="card__head">
-                      <h2 className="card__title">Замечания расчёта</h2>
-                      <span className="spacer" />
-                      <span className="small muted">{result.issues.length}</span>
-                    </div>
-                    <div className="card__body">
-                      <div className="issue-list">
-                        {result.issues.map((issue, index) => (
-                          <div key={`${issue.code}-${index}`} className="issue">
-                            <span className="issue__rail" aria-hidden="true" />
-                            <div>
-                              <div className="issue__head">
-                                <span className="issue__code">{issue.code}</span>
-                                {issue.operation_number ? (
-                                  <span className="chip">оп. {issue.operation_number}</span>
-                                ) : null}
-                                <SourceLink runId={run.run_id} source={issue.source} />
-                              </div>
-                              <div className="issue__msg">{issue.message}</div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="workspace__aside">
-                <OperationPanel
-                  runId={run.run_id}
-                  view={selected}
-                  issues={result?.issues ?? []}
-                />
-              </div>
-            </div>
-          ) : null}
-
-          {screen.view === 'forecast' ? <ForecastView forecast={result?.forecast ?? null} mode={run.mode} /> : null}
-
-          {screen.view === 'documents' ? (
-            <DocumentsView
-              runId={run.run_id}
-              documents={documents}
-              operationsCount={operations.length}
-            />
-          ) : null}
-
-          {screen.view === 'comparison' ? (
-            comparison ? (
-              <ComparisonView
-                comparison={comparison}
-                runId={run.run_id}
-                onOpenRun={openRun}
-              />
-            ) : (
-              <StateBlock
-                title={loading ? 'Сравнение загружается' : 'Сравнение недоступно'}
-                text={
-                  comparisonError ?? error ??
-                  'Для этого запуска нет родительской версии либо дочерний расчёт ещё не завершён.'
-                }
-                actions={
-                  run.parent_run_id ? (
-                    <button
-                      type="button"
-                      className="btn btn--secondary"
-                      onClick={() => openRun(run.parent_run_id as string)}
-                    >
-                      Открыть родительский расчёт
-                    </button>
-                  ) : undefined
-                }
-              />
-            )
-          ) : null}
-
-          {screen.view === 'rules' && result?.context ? (
-            <RulesView key={run.run_id} runId={run.run_id} rules={result.rules} />
-          ) : null}
-
-          <footer className="row small muted" style={{ paddingTop: 8 }}>
-            <span>
-              Запуск <span className="mono">{run.run_id}</span>
-            </span>
-            <span className="spacer" />
-            <span>
-              <IconArrowRight size={12} /> Ссылка восстанавливает экран после перезапуска
-            </span>
-          </footer>
-        </div>
-
-        {historyOpen ? (
-          <HistoryPanel
-            activeRunId={run.run_id}
-            onOpen={openRun}
-            onClose={() => setHistoryOpen(false)}
-          />
-        ) : null}
-
-        {changeOpen ? (
-          <ChangeDialog
-            key={run.run_id}
-            parent={run}
-            onClose={() => setChangeOpen(false)}
-            onCreated={(child) => {
-              setChangeOpen(false);
-              notify({
-                tone: 'ok',
-                title: 'Пересчёт запущен',
-                text: `Дочерний расчёт ${child.run_id.slice(0, 8)} · ${child.part_id}`,
-              });
-              navigate({ runId: child.run_id, view: 'comparison', opUid: null });
-            }}
-          />
-        ) : null}
-      </div>
-    );
-  })();
-
+  const catalogRun = result?.run.run_id;
+  const names = useCatalog(catalogRun, 'A05_02', 'operation_id', operationName);
+  const machines = useCatalog(catalogRun, 'A05_01', 'machine_id', isMachine);
+  const operations = result?.operations;
+  const selected = useMemo(
+    () => operations?.find((v) => operationKey(v) === screen.opUid) ?? operations?.[0] ?? null,
+    [operations, screen.opUid],
+  );
+  const openRun = (id: string, op: string | null = null) =>
+    navigate({ runId: id, view: 'route', opUid: op });
+  const created = (r: RunRecord) => {
+    notify({ tone: 'ok', title: 'Расчёт запущен', text: r.part_id });
+    navigate({ runId: r.run_id, view: r.parent_run_id ? 'comparison' : 'route', opUid: null });
+  };
+  const waiting = run?.status === 'queued' || run?.status === 'running';
+  const stopped =
+    run?.status === 'blocked' || run?.status === 'needs_engineer' || run?.status === 'failed';
+  const summary = result?.documents.find((d) => d.kind === 'input_summary');
+  useEffect(() => {
+    document.title =
+      (run ? run.part_id + ' · ' + views[screen.view] : 'Рабочее место') + ' — ЧПУ.Технолог';
+  }, [run, screen.view]);
   return (
     <>
-      <header className="topbar">
-        <button
-          type="button"
-          className="brand"
-          onClick={() => navigate({ runId: null, view: 'route', opUid: null })}
-          aria-label="Т1 · на главный экран"
-        >
-          <span className="brand__mark" aria-hidden="true">
-            Т1
+      <header className="app-mast">
+        <div className="mast-inner">
+          <span className="wordmark">
+            <i>
+              <IconLayers size={23} />
+            </i>
+            ЧПУ<span>.ТЕХНОЛОГ</span>
           </span>
-          <span className="brand__text">
-            <span className="brand__title">Рабочее место технолога</span>
-            <span className="brand__sub">ЧПУ · команда 4</span>
-          </span>
-        </button>
-        <span className="topbar__spacer" />
-        <div className="topbar__meta">
-          {run ? <span className="mono small">{shortId(run.run_id)}</span> : <span>Локальный стенд</span>}
-        </div>
-        <div className="topbar__actions">
-          <button type="button" className="btn btn--ghost" onClick={() => setHistoryOpen(true)}>
-            <IconHistory size={15} /> История
-          </button>
+          <div className="mast-actions">
+            <button className="mast-history" aria-label="История" onClick={() => setHistory(true)}>
+              <IconHistory size={17} />
+              История
+            </button>
+            {run && (
+              <button className="accent-action" onClick={() => setDialog('upload')}>
+                <IconUpload size={16} />
+                Загрузить ZIP
+              </button>
+            )}
+          </div>
         </div>
       </header>
-      {body}
-      {historyOpen && !screen.runId ? (
+      <main className="bench">
+        {!screen.runId && connectionError && (
+          <OfflineBar message={connectionError} onRetry={() => retryConnection((n) => n + 1)} />
+        )}
+        {!screen.runId &&
+          (opening ? (
+            <p role="status">Загрузка рабочего места…</p>
+          ) : (
+            <div className="entry">
+              <h1>Новый расчёт</h1>
+              <Landing onCreated={created} />
+            </div>
+          ))}
+        {screen.runId && !run && !error && <p role="status">Открываем расчёт…</p>}
+        {error && <OfflineBar message={error} onRetry={refresh} />}
+        {screen.runId && !run && error && (
+          <button className="btn btn--primary" onClick={() => setDialog('upload')}>
+            Новый расчёт
+          </button>
+        )}
+        {run && (
+          <>
+            <div className="project-heading">
+              <h1>
+                {run.parent_run_id && screen.view === 'comparison'
+                  ? 'Пересчёт маршрута'
+                  : 'Технологический процесс'}
+              </h1>
+            </div>
+            <nav className="bench-tabs" aria-label="Разделы расчёта">
+              {(Object.keys(views) as ViewKind[])
+                .filter((v) => v !== 'comparison' || run.parent_run_id)
+                .map((v) => (
+                  <button
+                    key={v}
+                    aria-current={screen.view === v ? 'page' : undefined}
+                    onClick={() => navigate({ view: v })}
+                  >
+                    {views[v]}
+                  </button>
+                ))}
+            </nav>
+            {waiting && (
+              <p role="status" className="work-notice">
+                {statusLabel(run.status)}…
+              </p>
+            )}
+            {stopped && (
+              <div className={'stop-banner ' + run.status} role="status">
+                <IconAlert size={24} />
+                <div>
+                  <h2>
+                    {run.status === 'blocked' ? 'Маршрут заблокирован' : statusLabel(run.status)}
+                  </h2>
+                  <p>{run.reason || 'Смотрите замечания расчёта.'}</p>
+                </div>
+              </div>
+            )}
+            <div className="bench-layout" data-view={screen.view}>
+              <aside className="project-side">
+                {screen.view === 'route' && result && !waiting && (
+                  <div className="model-card">
+                    <PartViewer
+                      key={run.run_id}
+                      runId={run.run_id}
+                      summary={summary?.artifact_id}
+                      elements={selected?.operation.feature_ids ?? []}
+                    />
+                    {result.job && (
+                      <dl className="part-facts">
+                        <div><dt>Материал</dt><dd>{result.job.material}</dd></div>
+                        <div><dt>Партия</dt><dd>{result.job.lot_size} шт.</dd></div>
+                      </dl>
+                    )}
+                  </div>
+                )}
+                <section className="file-box">
+                  <header className="block-head">
+                    <h2>Файлы проекта</h2>
+                  </header>
+                  <div className="file-line">
+                    <IconDoc size={23} />
+                    <div>
+                      <strong>Комплект {run.part_id}</strong>
+                    </div>
+                    <span className="file-format">ZIP</span>
+                  </div>
+                  {run.parent_run_id && (
+                    <a className="file-line" href={sourceUrl(run.run_id, 'A10_03')}>
+                      <IconDoc size={23} />
+                      <div>
+                        <strong>Изменение условий</strong>
+                      </div>
+                      <span className="file-format">CSV</span>
+                    </a>
+                  )}
+                  <button
+                    className="change-button"
+                    disabled={waiting || run.status === 'failed'}
+                    onClick={() => setDialog('change')}
+                  >
+                    <IconUpload size={15} />
+                    Загрузить CSV изменений
+                  </button>
+                </section>
+              </aside>
+              <div className="bench-content">
+                {screen.view === 'route' && result && (
+                  <RouteBoard
+                    result={result}
+                    selected={selected}
+                    names={names}
+                    machines={machines}
+                    onSelect={(v) => navigate({ opUid: operationKey(v) }, 'replace')}
+                    onDetail={() => setDialog('operation')}
+                    onDocuments={() => navigate({ view: 'documents' })}
+                  />
+                )}
+                {screen.view === 'route' && !!result?.issues.length && (
+                  <section className="board-block">
+                    <h2>Замечания расчёта</h2>
+                    {result.issues.map((i, k) => (
+                      <p className="issue-line" key={k}>
+                        {i.message} <SourceLink runId={run.run_id} source={i.source} />
+                      </p>
+                    ))}
+                  </section>
+                )}
+                {screen.view === 'forecast' && (
+                  <ForecastView forecast={result?.forecast ?? null} mode={run.mode} />
+                )}
+                {screen.view === 'documents' && (
+                  <DocumentsView
+                    runId={run.run_id}
+                    documents={result?.documents ?? []}
+                    sketchIssues={result?.sketch_issues}
+                    operationsCount={operations?.length ?? 0}
+                  />
+                )}
+                {screen.view === 'comparison' &&
+                  (comparison ? (
+                    <ComparisonView
+                      comparison={comparison}
+                      runId={run.run_id}
+                      onOpenRun={openRun}
+                    />
+                  ) : (
+                    <StateBlock
+                      title={loading || waiting ? 'Готовим сравнение' : 'Сравнение недоступно'}
+                      text={comparisonError ?? run.reason ?? ''}
+                    />
+                  ))}
+                {stopped && run.parent_run_id && (screen.view !== 'comparison' || !comparison) && (
+                  <button
+                    className="btn btn--secondary"
+                    onClick={() => openRun(run.parent_run_id!)}
+                  >
+                    Открыть исходный расчёт
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+      {history && (
         <HistoryPanel
-          activeRunId={null}
+          activeRunId={run?.run_id ?? null}
           onOpen={openRun}
-          onClose={() => setHistoryOpen(false)}
+          onClose={() => setHistory(false)}
         />
-      ) : null}
+      )}
+      {dialog === 'upload' && (
+        <WorkDialog title="Загрузить комплект детали" onClose={() => setDialog(null)}>
+          <Landing onCreated={created} />
+        </WorkDialog>
+      )}
+      {dialog === 'operation' && run && selected && (
+        <WorkDialog title={'Операция ' + selected.operation.number} onClose={() => setDialog(null)}>
+          <OperationPanel runId={run.run_id} view={selected} issues={result?.issues ?? []} />
+        </WorkDialog>
+      )}
+      {dialog === 'change' && run && (
+        <ChangeDialog parent={run} onClose={() => setDialog(null)} onCreated={created} />
+      )}
     </>
   );
 }
-
 export function App() {
   return (
     <ToastProvider>

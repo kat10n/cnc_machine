@@ -11,12 +11,14 @@ STATION_ISSUES = frozenset({
 
 def remember_rejections(request: RouteInput) -> tuple[RejectedAssignment, ...]:
     old = {op.number: op for op in request.previous_operations}
-    rejected = list(request.rejected_assignments)
+    rejected = {(item.operation_code, tuple(sorted(item.feature_ids)), item.workstation_id): item
+                for item in request.rejected_assignments}
     for issue in request.feedback:
         if issue.code in STATION_ISSUES and issue.operation_number in old:
             op = old[issue.operation_number]
-            choice = RejectedAssignment(operation_code=op.operation_code, feature_ids=tuple(sorted(op.feature_ids)),
-                                        workstation_id=op.workstation_id)
-            if choice not in rejected:
-                rejected.append(choice)
-    return tuple(rejected)
+            features = tuple(sorted(op.feature_ids))
+            key = op.operation_code, features, op.workstation_id
+            if key not in rejected or rejected[key].reason is None:
+                rejected[key] = RejectedAssignment(operation_code=op.operation_code, feature_ids=features,
+                                                   workstation_id=op.workstation_id, reason=issue)
+    return tuple(rejected.values())

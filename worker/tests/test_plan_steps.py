@@ -58,6 +58,7 @@ class PlanStepsTests(unittest.TestCase):
         with self.assertRaises(PlanProblem) as error:
             self.plan()
         self.assertEqual("blocked", error.exception.status)
+        self.assertIn("глухое отверстие Ø6.6 мм", error.exception.issue.message)
 
     def test_blind_precision_hole_needs_a_supported_finish_and_pilot(self):
         self.hole["through"] = False
@@ -84,6 +85,22 @@ class PlanStepsTests(unittest.TestCase):
         self.geom["features"].append(dict(feature_id="К-2", kind="Карман", side="Открыт сверху",
                                           source=self.hole["source"], depth_mm=3, dimensions_mm=(9, 16)))
         self.assertEqual("K", self.plan()[0].code)
+
+    def test_counterbore_uses_only_catalog_operations_for_the_requested_side(self):
+        step = dict(self.hole, feature_id="CB2", kind="Цековка", side="Вход сверху",
+                    through=False, diameter_mm=18, depth_mm=3)
+        self.geom["features"].append(step)
+        with self.assertRaises(PlanProblem) as missing:
+            self.plan()
+        self.assertEqual("blocked", missing.exception.status)
+        self.operations["UP"] = dict(self.operations["B"], operation_name="Верхняя ступень", transition_ids="UP-t")
+        self.transitions["UP-t"] = dict(transition_id="UP-t", action="Обработать верхнюю ступень.")
+        self.transitions["B-t"] = dict(transition_id="B-t", action="Подвести инструмент к поверхности A.")
+        for side, expected in (("Вход сверху", "UP"), ("Вход снизу", "B")):
+            with self.subTest(side=side):
+                step["side"] = side
+                selected, = [item for item in self.plan() if "CB2" in item.feature_ids and item.code in ("UP", "B")]
+                self.assertEqual(expected, selected.code)
 
     def test_unknown_geometry_requests_engineer(self):
         self.hole["kind"] = "Ласточкин хвост"

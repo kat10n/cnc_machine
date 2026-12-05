@@ -82,7 +82,7 @@ class Issue(Record):
     candidates: tuple[StationCandidate, ...] = ()
 
 
-RuleQuestionMethod = Literal["search", "alice"]
+RuleQuestionMethod = Literal["search", "local", "alice"]
 
 
 class RulesInput(Message):
@@ -175,6 +175,7 @@ class Feature(Record):
     depth_mm: PositiveFloat | None = None
     through: bool | None = None
     dimensions_mm: tuple[Annotated[float, Field(ge=0)], ...] | None = None
+    min_corner_radius_mm: Annotated[float, Field(ge=0)] | None = None
 
 
 class Requirement(Record):
@@ -299,6 +300,7 @@ class RejectedAssignment(Record):
     operation_code: Text
     feature_ids: tuple[Text, ...]
     workstation_id: Text
+    reason: Issue | None = None
 
 
 class RouteInput(Message):
@@ -467,7 +469,7 @@ class ExportInput(Message):
 
 DocumentKind = Literal[
     "route_card", "operation_card", "inspection_card", "input_summary",
-    "risk_summary", "questions", "sketch",
+    "risk_summary", "questions", "sketch", "vibration_summary",
 ]
 
 
@@ -480,9 +482,12 @@ class DocumentRef(Record):
 
 class ExportOutput(Message):
     documents: tuple[DocumentRef, ...]
+    sketch_issues: tuple[Issue, ...] = ()
 
     @model_validator(mode="after")
     def check_package(self) -> Self:
+        if len({d.artifact_id for d in self.documents}) != len(self.documents):
+            raise ValueError("В описи повторяется имя выходного файла.")
         required = {"route_card", "operation_card", "inspection_card", "input_summary",
                     "risk_summary", "questions"}
         if missing := required - {doc.kind for doc in self.documents}:

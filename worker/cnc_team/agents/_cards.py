@@ -16,6 +16,7 @@ from docx.shared import RGBColor
 from docx.table import Table, _Row
 from docx.text.paragraph import Paragraph
 
+from ._docx_save import save_docx
 from ..contracts import DocumentRef, ExportInput, Requirement, Transition
 
 
@@ -135,16 +136,29 @@ def _header(heading, metadata, req: ExportInput, title: str, fields: list[str]):
     _set_text(heading, title)
     if req.context.purpose == "fixture":
         fields.insert(0, "Учебный пример")
-    _set_text(metadata, "    ".join([*fields, f"Редакция {req.context.revision}"]))
+    context = req.context
+    version = f"Расчёт {context.run_id}"
+    if context.parent_run_id:
+        version += f" · пересчёт от {context.parent_run_id}"
+    _set_text(metadata, "    ".join([*fields, f"Редакция {context.revision}"]) + "\n" + version)
 
 
 def _save(doc, output_dir, name, kind, operation_numbers):
-    doc.save(output_dir / name)
+    save_docx(doc, output_dir / name)
     return DocumentRef(kind=kind, artifact_id=name, operation_numbers=operation_numbers)
 
 
+def operation_file_prefixes(request: ExportInput) -> dict[str, str]:
+    # Свободный номер МК не попадает в путь: без каталогов и коллизий на Windows.
+    return {
+        op.number: "op-" + (op.number if re.fullmatch(r"[0-9]{1,12}", op.number) else f"row-{index}")
+        for index, op in enumerate(request.route.operations, 1)
+    }
+
+
 def write_cards(request: ExportInput, template: bytes, output_dir: Path, *,
-                operation_names: dict[str, str], workstation_names: dict[str, str]) -> list[DocumentRef]:
+                operation_names: dict[str, str], workstation_names: dict[str, str],
+                sketches: tuple[DocumentRef, ...] = ()) -> list[DocumentRef]:
     operations = request.route.operations
     reqs = {r.requirement_id: r for r in request.geometry.requirements}
     steps, checks = defaultdict(list), defaultdict(list)
@@ -156,11 +170,8 @@ def write_cards(request: ExportInput, template: bytes, output_dir: Path, *,
     by_feature = defaultdict(list)
     for check in request.review.checks:
         by_feature[reqs[check.requirement_id].feature_id].append(check)
-    # Свободный номер МК не попадает в путь: без каталогов и коллизий на Windows.
-    prefixes = {
-        op.number: "op-" + (op.number if re.fullmatch(r"[0-9]{1,12}", op.number) else f"row-{index}")
-        for index, op in enumerate(operations, 1)
-    }
+    prefixes = operation_file_prefixes(request)
+    sketch_by_number = {doc.operation_numbers[0]: doc for doc in sketches}
     refs, targets = [], defaultdict(list)
     for op in operations:
         number = op.number
@@ -194,6 +205,10 @@ def write_cards(request: ExportInput, template: bytes, output_dir: Path, *,
                 p = doc.add_paragraph()
                 _link(p, f"{prefixes[n]}-qc.docx", f"ОК-ТК-{n}")
                 p.add_run(" — контроль элементов операции по " + ", ".join(dict.fromkeys(ids)) + ".")
+            if sketch := sketch_by_number.get(number):
+                p = doc.add_paragraph()
+                _link(p, sketch.artifact_id, f"КЭ-{number} (PDF)")
+                p.add_run(" — эскиз операции.")
             ref = _save(doc, output_dir, f"{file_prefix}.docx", "operation_card", [number])
             refs.append(ref)
             targets[number].append((ref.artifact_id, f"ОК-{number}"))

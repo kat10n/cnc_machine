@@ -68,18 +68,17 @@ def _select_files(root: Path, part_id: str) -> dict[str, Path]:
     common = parts / COMMON_DIR
     if not common.is_dir():
         raise ValueError("Откройте один распакованный комплект участника с 00_Общие_материалы.")
-    team = _only((p for p in parts.glob("Команда_*") if p.is_dir()), "Команда_*")
-    match = re.fullmatch(r"NP-(\d+)", part_id)
-    if match and team.name != f"Команда_{int(match[1])}":
-        raise ValueError(f"Папка {team.name} не соответствует детали {part_id}.")
+    assignment = _only((p for p in parts.rglob(f"{part_id}_Задание.docx")
+                        if p.is_file() and common not in p.parents), f"A03 для {part_id}")
+    part_dir = assignment.parent
 
     files = {
-        "A01": _only((p for p in team.iterdir() if p.stem == part_id and
+        "A01": _only((p for p in part_dir.iterdir() if p.is_file() and p.stem == part_id and
                       p.suffix.lower() in {".step", ".stp"}), "A01 STEP"),
-        "A02": team / f"{part_id}_Требования.csv",
-        "A03": team / f"{part_id}_Задание.docx",
+        "A02": part_dir / f"{part_id}_Требования.csv",
+        "A03": assignment,
     }
-    drawing = team / f"{part_id}.pdf"
+    drawing = part_dir / f"{part_id}.pdf"
     if drawing.is_file():
         files["A01_PDF"] = drawing
     candidates = [p for p in common.rglob("*") if p.is_file()]
@@ -91,6 +90,14 @@ def _select_files(root: Path, part_id: str) -> dict[str, Path]:
                     if re.fullmatch(r"!?A10_01(?:_.*)?", p.stem) and p.is_file()]
     if observations:
         files["A10_01"] = _only(observations, "A10_01")
+    # Optional captures belong to this part, the common materials, or the
+    # vibration directory beside the common materials. Exclude other parts.
+    recordings = {p for base in (part_dir, common, parts / "Вибрации")
+                  for p in base.rglob("*") if p.is_file() and p.suffix.lower() == ".dat"}
+    recordings.update(p for p in parts.iterdir() if p.is_file() and p.suffix.lower() == ".dat")
+    for path in sorted(recordings):
+        relative = path.relative_to(root).as_posix().encode("utf-8")
+        files["DAT_" + hashlib.sha256(relative).hexdigest()] = path
     for file_id, path in files.items():
         if not path.is_file() or not path.resolve().is_relative_to(root):
             raise ValueError(f"{file_id}: исходный файл отсутствует или вне папки комплекта.")

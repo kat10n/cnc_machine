@@ -4,7 +4,7 @@ from math import isclose, isfinite
 import re
 
 from ..contracts import Operation, ReviewInput, SourceRef, Transition
-from ._operation_checks import _kind
+from ._operation_checks import _kind, _side
 
 
 ENGINEER_CODES = frozenset({"INVALID_CATALOG_VALUE", "INVALID_MODE_RANGE", "MISSING_FEATURE_DATA", "NO_MODE"})
@@ -103,6 +103,33 @@ def _pick_mode(mode, machine, request, tool_id, sources, depth_cap):
                 depth_mm=midpoint("ap_min_mm", "ap_max_mm", geometry_cap=depth_cap) if mode["ap_min_mm"] or mode["ap_max_mm"] else None)
 
 
+def _vertical_span(feature):
+    side = _side(feature.side)
+    if side not in {"top", "bottom"} or feature.center_mm is None or feature.depth_mm is None:
+        return None
+    z = feature.center_mm[2]
+    return (z - feature.depth_mm, z) if side == "top" else (z, z + feature.depth_mm)
+
+
+def _drill_span(hole, features, sources):
+    # Сквозной канал сверлится до цекования. Добавляем к малому цилиндру
+    # только смежные соосные ступени на этой же детали.
+    span = _vertical_span(hole)
+    if not hole.through or span is None:
+        return None
+    low, high = span
+    for step in features.values():
+        if (_kind(step) != "counterbore" or step.diameter_mm is None or hole.diameter_mm is None
+                or step.diameter_mm <= hole.diameter_mm or (ends := _vertical_span(step)) is None):
+            continue
+        if (any(abs(a - b) > 1e-6 for a, b in zip(step.center_mm[:2], hole.center_mm[:2]))
+                or ends[1] < low - 1e-6 or ends[0] > high + 1e-6):
+            continue
+        low, high = min(low, ends[0]), max(high, ends[1])
+        sources.append(step.source)
+    return (low, high) if (low, high) != span else None
+
+
 def _geometry_notes(op, row, tool, request, sources):
     action = row["action"].casefold()
     drill = tool["description"].casefold().startswith("сверло")
@@ -127,6 +154,7 @@ def _geometry_notes(op, row, tool, request, sources):
             continue
         invalid = None
         depth = f.depth_mm
+        entry = f.center_mm
         if axial:
             if f.diameter_mm is None:
                 raise ToolingIssue("MISSING_FEATURE_DATA", f"{fid}: геометрия не задаёт диаметр отверстия.",
@@ -137,6 +165,9 @@ def _geometry_notes(op, row, tool, request, sources):
                 invalid = f"номинал отверстия Ø{f.diameter_mm:g} не совпадает с Ø{diameter:g} инструмента"
             elif "сквозн" in action and f.through is not True:
                 invalid = "переход предназначен для сквозного отверстия"
+            if span := _drill_span(f, features, sources):
+                depth = span[1] - span[0]
+                entry = (*f.center_mm[:2], span[1] if _side(f.side) == "top" else span[0])
             if depth is None and f.through and f.axis:
                 # Для оси, параллельной координатной, габарит ограничивает глубину сверху.
                 for i, component in enumerate(f.axis):
@@ -153,12 +184,21 @@ def _geometry_notes(op, row, tool, request, sources):
                                    f.source.file_id, f.source.locator)
             elif diameter > min(f.dimensions_mm[:2]):
                 invalid = "фреза шире раскрытия кармана"
+            limits = []
             for rq in request.geometry.requirements:
                 if rq.feature_id == fid and "радиус" in rq.parameter.casefold() and rq.unit in {"mm", "мм"}:
                     sources.append(rq.source)
                     radius = rq.upper if rq.upper is not None else rq.nominal
-                    if isinstance(radius, (float, int)) and diameter / 2 > radius:
-                        invalid = f"радиус фрезы превышает допустимый радиус угла {radius:g} мм"
+                    if isinstance(radius, (float, int)):
+                        limits.append(radius)
+            # Если A02 не задаёт допуск скругления, проверяем наименьший
+            # внутренний угол номинального профиля STEP, включая острый угол.
+            radius = min(limits, default=f.min_corner_radius_mm)
+            if radius is None and not invalid:
+                raise ToolingIssue("MISSING_FEATURE_DATA", f"{fid}: уточните внутренние радиусы кармана.",
+                                   f.source.file_id, f.source.locator)
+            if not invalid and radius is not None and diameter / 2 > radius + 1e-6:
+                invalid = f"радиус фрезы {diameter / 2:g} мм превышает допустимый радиус угла {radius:g} мм"
         elif bore:
             if f.diameter_mm is None or depth is None:
                 raise ToolingIssue("MISSING_FEATURE_DATA", f"{fid}: нужны диаметр и глубина цилиндрической ступени.",
@@ -177,8 +217,8 @@ def _geometry_notes(op, row, tool, request, sources):
         if axial:
             detail += (f", сверлить Ø{diameter:g} мм под Ø{f.diameter_mm:g} мм" if pilot
                        else f" Ø{diameter:g} мм")
-            if f.center_mm is not None:
-                x, y, z = f.center_mm
+            if entry is not None:
+                x, y, z = entry
                 detail += f" (X {x:g}, Y {y:g}, Z {z:g} мм)"
             if pilot:
                 detail += f", припуск на диаметр {f.diameter_mm - diameter:g} мм"
@@ -186,9 +226,9 @@ def _geometry_notes(op, row, tool, request, sources):
             detail += f" Ø{f.diameter_mm:g} мм ({f.side})"
         elif f.dimensions_mm:
             detail += " " + " × ".join(f"{v:g}" for v in f.dimensions_mm) + " мм"
-        if f.depth_mm is not None:
-            detail += f", глубина {f.depth_mm:g} мм"
-            depth_cap = min(depth_cap, f.depth_mm)
+        if f.depth_mm is not None or axial and depth is not None:
+            detail += f", глубина {depth:g} мм"
+            depth_cap = min(depth_cap, depth)
         notes.append(detail)
     if (axial or pocket or bore) and not notes:
         raise ToolingIssue("MISSING_TARGET", "Выбранному переходу не назначен элемент детали.",

@@ -1,0 +1,34 @@
+server {
+    listen 127.0.0.1:${CNC_UI_PORT};
+    server_name localhost;
+    root /usr/share/nginx/html;
+    index index.html;
+    client_max_body_size 98m;
+
+    location ~ ^/(api/|health$|openapi\.json$|docs(/|$)|redoc$) {
+        error_page 502 504 = @gpu_api_unreachable;
+        proxy_pass ${CNC_GPU_API_ORIGIN};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_request_buffering off;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 300s;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    }
+
+    location @gpu_api_unreachable {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 503 '{"detail":{"code":"UPSTREAM_UNAVAILABLE","message":"Сервер расчётов сейчас не отвечает. Попробуйте ещё раз через минуту."}}';
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

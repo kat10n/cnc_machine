@@ -1,6 +1,7 @@
 """Автономный запуск планировщика, согласование и выпуск карт по комплекту команды 4."""
 from contextlib import redirect_stderr, redirect_stdout
 import csv
+from datetime import datetime
 from io import StringIO
 import json
 import os
@@ -14,8 +15,10 @@ from zipfile import ZipFile
 from docx import Document
 
 from cnc_team.__main__ import main, read_run
-from cnc_team.contracts import ExportInput, ExportOutput, ReviewOutput, RouteInput, RouteOutput
+from cnc_team.agents import bind
+from cnc_team.contracts import ExportInput, ExportOutput, ReviewInput, ReviewOutput, RouteInput, RouteOutput
 from cnc_team.intake import build_manifest
+from cnc_team.runtime import RunFiles
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "np04-route"
@@ -88,6 +91,41 @@ class RouteExportTests(unittest.TestCase):
         rows = Document(dest / card.artifact_id).tables[0].rows[1:]
         self.assertEqual([op.number for op in route.operations], [r.cells[0].text for r in rows])
         self.assertEqual(1, self.execute(dest))
+
+    def test_maintenance_changes_assignments_and_review_at_interval_boundaries(self):
+        original = json.loads(self.original.read_bytes())
+        morning = None
+        for hour, expected in ((11, "M01"), (12, "M02"), (15, "M01")):
+            with self.subTest(hour=hour):
+                as_of = datetime.fromisoformat(f"2026-11-28T{hour}:00:00+03:00")
+                manifest = build_manifest(self.data, part_id="NP-04", as_of=as_of)
+                for message in (original, original["rules"], original["forecast"], original["geometry"]):
+                    message["context"]["as_of"] = as_of.isoformat()
+                request = RouteInput.model_validate(original)
+                agents = bind(RunFiles(self.data, manifest, self.root))
+                route = agents.route(request)
+                self.assertEqual("proposed", route.status)
+                pocket = next(op for op in route.operations if op.operation_code == "OP30")
+                self.assertEqual(expected, pocket.workstation_id)
+                if hour == 11:
+                    morning = route
+                if hour == 12:
+                    rejected = next(c for c in pocket.candidates if c.workstation_id == "M01")
+                    self.assertEqual(("rejected", "A09", "E039"),
+                                     (rejected.status, rejected.source.file_id, rejected.source.locator))
+                    self.assertNotIn("M01", {op.workstation_id for op in route.operations})
+                    blocked = agents.route(request.model_copy(update={"unavailable_machine_ids": ("M02",)}))
+                    self.assertEqual("blocked", blocked.status)
+                    # Независимая проверка получает старый маршрут с M01 на момент ТО.
+                    review = agents.review(ReviewInput(context=request.context, job=request.job,
+                        rules=request.rules, geometry=request.geometry,
+                        route=morning.model_copy(update={"context": request.context}),
+                        equipment_file=request.equipment_file, operations_file=request.operations_file,
+                        transitions_file=request.transitions_file, resources_file=request.resources_file,
+                        cutting_file="A06_02"))
+                    self.assertEqual("revise", review.status)
+                    self.assertTrue(any(i.code == "MACHINE_UNAVAILABLE" and i.source == rejected.source
+                                        and i.operation_number for i in review.issues))
 
     def test_change_in_shop_reassigns_milling_to_second_center(self):
         dest = self.root / "without-m01"
@@ -205,5 +243,9 @@ class RouteExportTests(unittest.TestCase):
         final = RouteInput.model_validate_json((trace / "route-03-in.json").read_bytes())
         self.assertIn("M01", [entry.workstation_id for entry in final.rejected_assignments])
         self.assertIn("NO_HOLDER", [x.code for x in final.feedback])
+        final_route = RouteOutput.model_validate_json((trace / "route-03-out.json").read_bytes())
+        issue = next(i for i in final_route.issues if "OP10" in i.message)
+        self.assertIn("держателя", issue.message)
+        self.assertEqual({"M01", "M02"}, {c.workstation_id for c in issue.candidates if c.code == "NO_HOLDER"})
         self.assertFalse((trace / "review-03-in.json").exists())
         self.assertFalse((dest / "response.json").exists())

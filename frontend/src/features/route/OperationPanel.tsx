@@ -85,7 +85,7 @@ export function OperationPanel({ runId, view, issues }: Props) {
             <span className="kv__key">Подготовка партии</span>
             <span className="kv__value">{withUnit(operation.setup_min_per_batch, 'мин')}</span>
 
-            <span className="kv__key">Штучное время</span>
+            <span className="kv__key">Время на деталь</span>
             <span className="kv__value">{withUnit(operation.piece_min, 'мин')}</span>
 
             <span className="kv__key">Предшествуют</span>

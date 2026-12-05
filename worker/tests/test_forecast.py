@@ -5,6 +5,7 @@ import unittest
 from uuid import uuid4
 
 from cnc_team.agents.forecast import run
+from cnc_team.agents._stations import active_machine_stops
 from cnc_team.contracts import ForecastInput, RunContext
 from cnc_team.intake import build_manifest
 from cnc_team.runtime import RunFiles, initial_requests
@@ -63,6 +64,29 @@ class ForecastTest(unittest.TestCase):
         self.assertEqual([r.status for r in result.risks], ["active_failure", "active_failure", "insufficient_data"])
         self.assertIn("E1", result.risks[0].reason)
         self.assertIsNone(result.risks[0].probability)
+
+    def test_maintenance_uses_latest_known_state_and_release(self):
+        before = self.now - timedelta(hours=2)
+        during = self.now - timedelta(hours=1)
+        history = sample("M01", before) + sample("M02", before, state="PLANNED_MAINT")
+        control = sample("M01", during, state="PLANNED_MAINT")
+        control += sample("M01", self.now + timedelta(hours=1))
+        control += sample("M02", self.now)
+
+        def stops(events=""):
+            self.predict(self.now, history, events, control)
+            manifest = build_manifest(self.root, part_id="NP-04", as_of=self.now)
+            return active_machine_stops(RunFiles(self.root, manifest, self.root), self.now)
+
+        blocked = stops()
+        self.assertEqual(set(blocked), {"M01"})
+        self.assertEqual(blocked["M01"].source.file_id, "A10_01")
+        closed = f"E1,M01,{before.isoformat()},{self.now.isoformat()},PLANNED_MAINT\n"
+        self.assertEqual(stops(closed), {})
+        history += sample("M03", during, state="PLANNED_MAINT")
+        self.assertEqual(stops(closed)["M03"].source.file_id, "A08")
+        control += sample("M01", self.now)
+        self.assertEqual(set(stops()), {"M03"})
 
     def test_clock_shift_invariance_and_future_edit(self):
         def calculate(time, future_warnings):

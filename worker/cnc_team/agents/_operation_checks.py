@@ -59,17 +59,35 @@ def _issue(code, text, file_id, locator, op=None) -> Issue:
 
 def _side(text: str) -> str | None:
     text = text.casefold()
-    upper = any(word in text for word in ("сверху", "верхн", "top", "upper"))
-    lower = any(word in text for word in ("снизу", "нижн", "со стороны a", "bottom", "lower"))
-    if upper == lower:
-        return None
-    return "top" if upper else "bottom"
+    upper = re.search(r"\b(?:сверху|верхн\w*|top|upper)\b", text)
+    lower = re.search(r"\b(?:снизу|нижн\w*|со стороны [aа]|bottom|lower)\b", text)
+    sides = set(re.findall(r"со стороны ([xy](?:min|max))\b", text))
+    if upper:
+        sides.add("top")
+    if lower:
+        sides.add("bottom")
+    return sides.pop() if len(sides) == 1 else None
+
+
+# Для бокового установа деталь поворачиваем на четверть оборота вокруг
+# оставшейся поперечной оси. Ось отверстия в системе детали становится Z станка.
+_SIDE_AXIS = {"xmin": 0, "xmax": 0, "ymin": 1, "ymax": 1}
+
+
+def _machining_axis(request, op, role):
+    if role in {"drill", "predrill", "ream"}:
+        for feature in request.geometry.features:
+            if feature.feature_id in op.feature_ids:
+                axis = _SIDE_AXIS.get(_side(feature.side))
+                if axis is not None:
+                    return axis
+    return 2
 
 
 def _approach(setup: str) -> str | None:
     # «Опереть на A» задаёт базу; только указания на доступ или вход задают сторону.
     directions = re.findall(
-        r"(?:сверху|снизу|со стороны [аa]|\btop\b|\bbottom\b)",
+        r"(?:сверху|снизу|со стороны (?:[аa]|[xy](?:min|max))\b|\btop\b|\bbottom\b)",
         setup.casefold(),
     )
     return _side(" ".join(directions).replace("стороны а", "стороны a"))
@@ -94,14 +112,20 @@ def _feature_issues(op: Operation, role: str, feature: Feature, request: ReviewI
                        feature.source.file_id, feature.source.locator, op)]
     expected = _side(catalog_row["operation_name"] + " " + catalog_row["note"])
     setup_side = _approach(op.setup)
-    if (expected and side != expected) or (setup_side and setup_side != side):
+    if ((expected and side != expected) or (setup_side and setup_side != side)
+            or (side in _SIDE_AXIS and (setup_side != side or "переустанов" not in op.setup.casefold()))):
         return [_issue("WRONG_ACCESS_SIDE", f"{op.operation_code}: сопоставьте сторону элемента "
                        f"{feature.feature_id} («{feature.side}») с установом «{op.setup}» и методом A05.",
                        request.operations_file, op.operation_code, op)]
+    axis = _SIDE_AXIS.get(side, 2)
+    if side in _SIDE_AXIS and feature.axis is None:
+        return [_issue("ACCESS_UNCONFIRMED", f"Уточните ось бокового отверстия {feature.feature_id}.",
+                       feature.source.file_id, feature.source.locator, op)]
     if kind in {"hole", "counterbore"} and feature.axis is not None:
-        x, y, z = feature.axis
-        if abs(z) < 1e-12 or hypot(x, y) > 1e-6 * abs(z):
-            return [_issue("ACCESS_UNCONFIRMED", f"Ось {feature.feature_id} {feature.axis} наклонена. "
+        axial = abs(feature.axis[axis])
+        transverse = [v for i, v in enumerate(feature.axis) if i != axis]
+        if axial < 1e-12 or hypot(*transverse) > 1e-6 * axial:
+            return [_issue("ACCESS_UNCONFIRMED", f"Ось {feature.feature_id} {feature.axis} не согласована со стороной входа. "
                            "Уточните ориентацию детали и доступ для осевого перехода.",
                            feature.source.file_id, feature.source.locator, op)]
     if feature.center_mm is not None and any(
@@ -111,8 +135,8 @@ def _feature_issues(op: Operation, role: str, feature: Feature, request: ReviewI
         return [_issue("GEOMETRY_CONFLICT", f"Центр {feature.feature_id} {feature.center_mm} вне габаритов "
                        f"{request.geometry.bounds_mm} в системе баз A/B/C. Уточните привязку STEP.",
                        feature.source.file_id, feature.source.locator, op)]
-    if feature.depth_mm is not None and feature.depth_mm > request.geometry.bounds_mm[2] + 1e-6:
-        return [_issue("GEOMETRY_CONFLICT", f"Глубина элемента {feature.feature_id} больше габарита по Z.",
+    if feature.depth_mm is not None and feature.depth_mm > request.geometry.bounds_mm[axis] + 1e-6:
+        return [_issue("GEOMETRY_CONFLICT", f"Глубина элемента {feature.feature_id} больше габарита по {'XYZ'[axis]}.",
                        feature.source.file_id, feature.source.locator, op)]
     if kind == "pocket" and feature.center_mm and feature.dimensions_mm and len(feature.dimensions_mm) >= 2:
         # Для прямоугольного верхнего кармана размеры заданы по X/Y.
@@ -127,6 +151,9 @@ def _feature_issues(op: Operation, role: str, feature: Feature, request: ReviewI
 
 def _capacity_issue(request, op, machine, role):
     size = request.geometry.bounds_mm if role == "inspect" else request.job.stock_mm
+    axis = _machining_axis(request, op, role)
+    size = list(size)
+    size[2], size[axis] = size[axis], size[2]
     try:
         limits = tuple(float(machine[f"capacity_{axis}_mm"].replace(",", ".")) for axis in "xyz")
         if any(not isfinite(value) or value <= 0 for value in limits):
@@ -141,11 +168,13 @@ def _capacity_issue(request, op, machine, role):
     return None
 
 
-def _position_issue(request, op, machine):
+def _position_issue(request, op, machine, role):
     # Погрешность позиционирования XY сравниваем только с координатными допусками.
+    axis = _machining_axis(request, op, role)
     coordinates = [r for r in request.geometry.requirements
                    if r.feature_id in op.feature_ids and r.unit in {"mm", "мм"}
-                   and re.match(r"^[xy] (оси|центра)$", r.parameter.casefold())
+                   and re.fullmatch(r"[xyz] (оси|центра)", r.parameter.casefold())
+                   and r.parameter[0].casefold() != "xyz"[axis]
                    and isinstance(r.nominal, (float, int)) and r.upper is not None and r.lower is not None]
     if not coordinates:
         return None
@@ -225,7 +254,7 @@ def check_operations(request: ReviewInput, machines: dict, operations: dict, tra
                                  "требует технологического сопоставления.", request.operations_file, code, op))
             continue
         if role in {"pocket", "ledge", "counterbore", "drill", "predrill", "ream"}:
-            positioning = _position_issue(request, op, machine)
+            positioning = _position_issue(request, op, machine, role)
             if positioning:
                 issues.append(positioning)
         if not op.feature_ids:
@@ -255,18 +284,27 @@ def check_operations(request: ReviewInput, machines: dict, operations: dict, tra
         if role == "counterbore":
             stepped = [features[fid] for fid in op.feature_ids if _kind(features[fid]) == "counterbore"]
             if not stepped:
-                issues.append(_issue("MISSING_COUNTERBORE", f"В {code} нужна нижняя ступень на подтверждённой оси. "
+                issues.append(_issue("MISSING_COUNTERBORE", f"В {code} нужна ступень на подтверждённой оси. "
                                      "Одна сквозная цилиндрическая грань ступень не подтверждает.",
                                      request.operations_file, code, op))
-            holes = [f for f in features.values() if _kind(f) == "hole" and f.through]
+            holes = [f for f in features.values() if f.feature_id in op.feature_ids and _kind(f) == "hole"
+                     and f.through and _side(f.side) in {"top", "bottom"}]
             for step in stepped:
-                if step.center_mm is None or not any(
-                    f.center_mm and hypot(f.center_mm[0] - step.center_mm[0],
-                                          f.center_mm[1] - step.center_mm[1]) <= 1e-6 for f in holes
-                ):
+                axes = [f for f in holes if step.center_mm and f.center_mm
+                        and hypot(f.center_mm[0] - step.center_mm[0], f.center_mm[1] - step.center_mm[1]) <= 1e-6]
+                if len(axes) != 1:
                     issues.append(_issue("GEOMETRY_CONFLICT", f"Для ступени {step.feature_id} подтвердите "
                                          "совпадение номинальной оси с осью сквозного отверстия в STEP.",
                                          step.source.file_id, step.source.locator, op))
+                elif (step.diameter_mm is None or axes[0].diameter_mm is None
+                      or step.diameter_mm <= axes[0].diameter_mm):
+                    issues.append(_issue("GEOMETRY_CONFLICT", f"Уточните диаметры {step.feature_id} "
+                                         f"и малого отверстия {axes[0].feature_id}.",
+                                         step.source.file_id, step.source.locator, op))
+                elif not any(roles[previous] in {"drill", "ream"} for previous in completed[axes[0].feature_id]):
+                    issues.append(_issue("MISSING_PREDRILL", f"Перед обработкой {step.feature_id} "
+                                         f"выполните сквозное отверстие {axes[0].feature_id}.",
+                                         request.operations_file, code, op))
 
     if final_op is None or last_control < last_work:
         issues.append(_issue("MISSING_FINAL_CONTROL", "После обработки требуется самостоятельная операция "
