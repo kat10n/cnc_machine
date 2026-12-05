@@ -67,6 +67,21 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual([], issues)
         self.assertIn("RQ-25", [check.requirement_id for check in checks])
 
+    def test_graduation_wider_than_field_requires_an_engineer(self):
+        for graduation in ("шаг 0,1 мм", "цена деления 100 мкм"):
+            with self.subTest(graduation=graduation):
+                self.resources["INS-04"]["note"] = graduation
+                checks, issues = self.plan()
+                self.assertEqual(["RQ-28"], [c.requirement_id for c in checks])
+                issue, = issues
+                self.assertEqual(("INSPECTION_RESOLUTION", "A06_01", "INS-04"),
+                                 (issue.code, issue.source.file_id, issue.source.locator))
+                for value in ("RQ-25", "0,1 мм", "0,015 мм"):
+                    self.assertIn(value, issue.message)
+                self.assertEqual("needs_engineer", _with_issues(ReviewInput.model_validate(self.input), issues).status)
+        self.resources["INS-04"]["note"] = "Шаг 15 мкм"
+        self.assertEqual([], self.plan()[1])
+
     def test_mismatch_in_sources_goes_to_engineer(self):
         self.rows["RQ-25"]["upper_deviation"] = "0,15"
         checks, issues = self.plan()

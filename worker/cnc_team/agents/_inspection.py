@@ -8,7 +8,8 @@ from ._geometry_requirements import special_process
 
 ENGINEER_CODES = {
     "A02_INCOMPLETE", "A02_MISMATCH", "A02_UNSUPPORTED", "INSPECTION_MEANS_UNKNOWN",
-    "INSPECTION_RANGE", "INSPECTION_METHOD", "INSPECTION_UNCERTAINTY", "GEOMETRY_A02_MISMATCH",
+    "INSPECTION_RANGE", "INSPECTION_METHOD", "INSPECTION_UNCERTAINTY", "INSPECTION_RESOLUTION",
+    "GEOMETRY_A02_MISMATCH",
 }
 Catalog = dict[str, dict[str, str]]
 _NUMBER = r"\d+(?:[.,]\d+)?"
@@ -17,6 +18,9 @@ _ENVELOPE = re.compile(rf"({_NUMBER})\s*[×хx]\s*({_NUMBER})\s*[×хx]\s*({_NUM
 _UNCERTAINTY = re.compile(
     rf"\bрасширенная\s+(?:погрешность|неопредел[её]нность)(?:\s+в учебном примере)?"
     rf"\s*[:=]?\s*±?\s*({_NUMBER})\s*(мкм|мм)\b", re.I)
+_GRADUATION = re.compile(
+    rf"\b(?:шаг(?:\s+отсч[её]та)?|цена\s+деления)\s*[:=]?\s*([+-]?{_NUMBER})\s*(мм|мкм|mm|um|[µμ]m)\b", re.I)
+_SCALE_MM = {"mm": Decimal(1), "um": Decimal("0.001")}
 
 
 def _words(text: str) -> str:
@@ -188,6 +192,26 @@ def _range_error(req: Requirement, feature: Feature, instrument: dict[str, str],
     return ""
 
 
+def _resolution_error(req: Requirement, instrument: dict[str, str]) -> str:
+    unit = _unit(req.unit)
+    if req.lower is None or req.upper is None or unit not in _SCALE_MM:
+        return ""
+    graduation = _GRADUATION.search(f"{instrument['description']} {instrument['note']}")
+    if not graduation:
+        return ""
+    step = _decimal(graduation[1]) * _SCALE_MM[_unit(graduation[2])] / _SCALE_MM[unit]
+    width = _decimal(req.upper) - _decimal(req.lower)
+    if step <= 0:
+        return "Уточните шаг отсчёта прибора в A06. Требуется положительная величина."
+    if step <= width:
+        return ""
+    label = "мм" if unit == "mm" else "мкм"
+    step_text = format(step.normalize(), "f").replace(".", ",")
+    width_text = format(width.normalize(), "f").replace(".", ",")
+    return (f"Шаг отсчёта {step_text} {label} превышает поле допуска "
+            f"{width_text} {label}. Подтвердите подходящее средство контроля.")
+
+
 def _uncertainty_error(req: Requirement, instrument: dict[str, str]) -> str:
     """Проверяем, может ли интервал показания ±U целиком поместиться между пределами A02."""
     unit = _unit(req.unit)
@@ -196,8 +220,7 @@ def _uncertainty_error(req: Requirement, instrument: dict[str, str]) -> str:
     match = _UNCERTAINTY.search(f"{instrument['description']} {instrument['note']}")
     if not match:
         return ""
-    scale_mm = {"mm": Decimal(1), "um": Decimal("0.001")}
-    uncertainty = _decimal(match[1]) * scale_mm[_unit(match[2])] / scale_mm[unit]
+    uncertainty = _decimal(match[1]) * _SCALE_MM[_unit(match[2])] / _SCALE_MM[unit]
     low, high = _decimal(req.lower), _decimal(req.upper)
     if 2 * uncertainty <= high - low:
         return ""
@@ -284,6 +307,11 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
         if not method:
             issue("INSPECTION_METHOD", f"{key}: подтвердите метод проверки «{req.parameter}» "
                   f"средством {instrument_id}.", request.resources_file, instrument_id, assigned.number)
+            continue
+        error = _resolution_error(req, instrument)
+        if error:
+            issue("INSPECTION_RESOLUTION", f"{key}, {instrument_id}: {error}", request.resources_file,
+                  instrument_id, assigned.number)
             continue
         error = _uncertainty_error(req, instrument)
         if error:
