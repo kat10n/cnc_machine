@@ -1,6 +1,6 @@
 import { artifactUrl } from '../../api/client';
 import type { Issue, OperationView, Requirement } from '../../api/types';
-import { formatLimits, text, withUnit } from '../../lib/format';
+import { formatLimits, probability, text, withUnit } from '../../lib/format';
 import { documentTitle, DOCUMENT_SHORT } from '../../lib/documents';
 import { IconAlert, IconCheck, IconDownload, IconInfo, IconMachine } from '../../components/Icons';
 import { SourceLink, SourceList } from '../../components/SourceLink';
@@ -23,7 +23,7 @@ export function OperationPanel({ runId, view, issues }: Props) {
           <IconInfo size={20} />
           <div className="empty__title">Операция не выбрана</div>
           <p className="empty__text">
-            Выберите строку маршрута слева — здесь появятся станок, обоснование, переходы и контроль.
+            Выберите операцию в маршруте изготовления.
           </p>
         </div>
       </aside>
@@ -129,7 +129,7 @@ export function OperationPanel({ runId, view, issues }: Props) {
 
         {operation.candidates.length ? (
           <section className="section">
-            <h3 className="section__title">Кандидаты станков</h3>
+            <h3 className="section__title">Выбор оборудования</h3>
             {operation.candidates.map((candidate) => (
               <div
                 key={`${candidate.workstation_id}:${candidate.status}`}
@@ -141,21 +141,19 @@ export function OperationPanel({ runId, view, issues }: Props) {
                   <span className="chip">{candidate.workstation_id}</span>
                   {candidate.status === 'selected' ? (
                     <span className="badge badge--ok">
-                      <IconCheck size={11} /> Выбран
+                      <IconCheck size={11} /> Назначено
                     </span>
                   ) : candidate.status === 'alternative' ? (
                     <span className="badge badge--neutral">Резерв</span>
                   ) : (
-                    <span className="badge badge--danger">Отсеян</span>
+                    <span className="badge badge--danger">Исключено</span>
                   )}
-                  <span className="spacer" />
-                  <span className="issue__code">{candidate.code}</span>
                 </div>
-                <div className="candidate__msg">{candidate.message}</div>
+                <div className="candidate__msg" title={candidate.code}>{candidate.message}</div>
                 <div className="candidate__msg">
                   <span className="row" style={{ gap: 8 }}>
                     {candidate.risk !== null ? (
-                      <span className="risk-mini">риск {candidate.risk.toFixed(3)}</span>
+                      <span className="risk-mini">Индекс риска {probability(candidate.risk)}</span>
                     ) : null}
                     <SourceLink runId={runId} source={candidate.source} />
                   </span>
@@ -195,7 +193,7 @@ export function OperationPanel({ runId, view, issues }: Props) {
               ))}
             </div>
           ) : (
-            <p className="small muted">Переходы не переданы для этой операции.</p>
+            <p className="small muted">Для этой операции переходы не указаны.</p>
           )}
         </section>
 

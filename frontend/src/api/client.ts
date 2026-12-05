@@ -71,7 +71,7 @@ function describeValidation(items: unknown): string | null {
   return messages.length ? messages.join('; ') : null;
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
   const status = response.status;
   const contentType = response.headers.get('content-type') ?? '';
 
@@ -143,7 +143,9 @@ async function request<T>(path: string, init: JsonInit, options: RequestOptions 
 
   try {
     return (await response.json()) as T;
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw new AbortedError();
+    if (error instanceof TypeError) throw new NetworkError('Соединение прервалось при получении данных.');
     throw new ApiError(response.status, 'INVALID_JSON', 'Сервер вернул некорректный JSON.');
   }
 }

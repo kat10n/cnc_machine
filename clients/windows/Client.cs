@@ -149,6 +149,8 @@ internal sealed class Workbench : Form
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(profile, "WebView"));
                 await web.EnsureCoreWebView2Async(environment);
                 if (IsDisposed) return null;
+                await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.cncDesktop = true;");
+                if (IsDisposed) return null;
                 ConfigureWebView(web.CoreWebView2);
             }
             node = candidate;

@@ -2,18 +2,40 @@ import { useEffect, useRef, useState } from 'react';
 import workerUrl from './step.worker.js?url&no-inline';
 import libraryUrl from 'occt-import-js/dist/occt-import-js.js?url';
 import wasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
-import { readFeatures, readStep, type Feature, type Mesh } from './data';
+import { readGeometry, readStep, type Geometry, type Mesh, type Point } from './data';
+import type { OperationView } from '../../api/types';
+import { formatLimits } from '../../lib/format';
+import { axes, dimension, featureSize, type Annotation, type Axis } from './annotations';
 import { draw, home, prepareModel, type Camera, type Drawing } from './drawing';
 
 interface Props {
   runId: string;
   summary?: string;
-  elements: string[];
+  operation: OperationView | null;
+  stock?: Point;
 }
-export function PartViewer({ runId, summary, elements }: Props) {
+export function PartViewer({ runId, summary, operation, stock }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [model, setModel] = useState<Drawing | null>(null),
-    [features, setFeatures] = useState<Feature[]>([]);
+    [geometry, setGeometry] = useState<Geometry>({ features: [] });
+  const [mode, setMode] = useState<'operation' | 'bounds'>('operation');
+  const [axis, setAxis] = useState<Axis>(0);
+  const [choice, setChoice] = useState({ op: '', feature: '' });
+  const elements = operation?.operation.feature_ids ?? [];
+  const number = operation?.operation.number ?? '';
+  const focus = choice.op === number && elements.includes(choice.feature) ? choice.feature : elements[0];
+  const feature = geometry.features.find(f => f.id === focus);
+  const showBounds = mode === 'bounds' || !elements.length;
+  const bounds = geometry.bounds ?? model?.span;
+  const approx = geometry.bounds ? '' : '≈ ';
+  const extentValue = (index: Axis) => bounds ? approx + dimension(geometry.bounds ? bounds[index] : Number(bounds[index].toPrecision(4))) : '';
+  const size = feature ? featureSize(feature) : '';
+  const requirements = operation?.requirements.filter(r => r.feature_id === focus && (r.lower != null || r.upper != null)) ?? [];
+  const control = requirements.find(r => /диаметр|глубина/i.test(r.parameter)) ?? requirements[0];
+  const cutting = operation?.transitions.filter(t => t.depth_mm != null) ?? [];
+  const annotation: Annotation | undefined = showBounds && bounds
+    ? { kind: 'extent', axis, label: axes[axis] + '  ' + extentValue(axis) + ' мм' }
+    : feature && { kind: 'feature', feature, label: [feature.id, size || feature.kind].join(' · ') };
   const [error, setError] = useState('');
   const [camera, setCamera] = useState<Camera>(home);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -23,7 +45,7 @@ export function PartViewer({ runId, summary, elements }: Props) {
     setError('');
     setModel(null);
     setCamera(home);
-    setFeatures([]);
+    setGeometry({ features: [] });
     worker.onerror = () => {
       if (!request.signal.aborted) setError('Не удалось загрузить модуль просмотра.');
       worker.terminate();
@@ -40,15 +62,15 @@ export function PartViewer({ runId, summary, elements }: Props) {
     };
     Promise.all([
       readStep(runId, request.signal),
-      readFeatures(runId, summary, request.signal).catch(() => []),
+      readGeometry(runId, summary, request.signal).catch(() => ({ features: [] })),
     ])
       .then(([buffer, items]) => {
         if (request.signal.aborted) return;
-        setFeatures(items);
+        setGeometry(items);
         worker.postMessage(
           {
             buffer,
-            features: items,
+            features: items.features,
             library: new URL(libraryUrl, location.href).href,
             wasm: new URL(wasmUrl, location.href).href,
           },
@@ -70,7 +92,7 @@ export function PartViewer({ runId, summary, elements }: Props) {
     let frame = 0;
     const paint = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => draw(node, model, camera, features, elements));
+      frame = requestAnimationFrame(() => draw(node, model, camera, showBounds ? [] : elements, annotation));
     };
     const observer = new ResizeObserver(paint);
     observer.observe(node);
@@ -79,7 +101,7 @@ export function PartViewer({ runId, summary, elements }: Props) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [model, camera, features, elements]);
+  }, [model, camera, elements, showBounds, annotation]);
   function rotate(dx: number, dy: number) {
     setCamera((old) => ({
       ...old,
@@ -90,24 +112,17 @@ export function PartViewer({ runId, summary, elements }: Props) {
   function zoom(factor: number) {
     setCamera((c) => ({ ...c, zoom: Math.max(0.4, Math.min(3, c.zoom * factor)) }));
   }
-  const locationLabels = elements.flatMap((id) =>
-    model?.linkedElements.has(id)
-      ? [id]
-      : features.some((feature) => feature.id === id && feature.point)
-        ? [id + ' (центр)']
-        : [],
-  );
-  const selectionLabel =
-    !model || !elements.length
-      ? 'Общий вид'
-      : locationLabels.length
-        ? locationLabels.join(' · ')
-        : 'Без привязки к модели';
   return (
     <section className="part-viewer" aria-label="Модель детали">
       <div className="viewer-head">
         <h2>3D-модель детали</h2>
         <span>STEP</span>
+      </div>
+      <div className="inspection-tabs" role="group" aria-label="Размеры на модели">
+        <button aria-pressed={!showBounds} disabled={!elements.length} onClick={() => setMode('operation')}>
+          По операции{number && ' ' + number}
+        </button>
+        <button aria-pressed={showBounds} onClick={() => setMode('bounds')}>Габариты</button>
       </div>
       <div className="drawing-area">
         <canvas
@@ -151,7 +166,14 @@ export function PartViewer({ runId, summary, elements }: Props) {
         )}
       </div>
       <div className="viewer-tools">
-        <span aria-live="polite">{selectionLabel}</span>
+        {showBounds ? <span>По осям модели</span>
+          : elements.length > 1 ? <label className="element-choice">Элемент
+              <select aria-label="Элемент операции" value={focus}
+                onChange={event => setChoice({ op: number, feature: event.target.value })}>
+                {elements.map(id => <option key={id} value={id}>{id}</option>)}
+              </select>
+            </label>
+          : <span>{focus}</span>}
         <button disabled={!model} onClick={() => zoom(0.85)} aria-label="Уменьшить">
           −
         </button>
@@ -166,6 +188,28 @@ export function PartViewer({ runId, summary, elements }: Props) {
         >
           ↺
         </button>
+      </div>
+      <div className="inspection-readout" aria-live="polite">
+        {showBounds ? <>
+          <div className="inspection-caption">{geometry.bounds ? 'Габариты готовой детали' : 'Габариты по сетке STEP'} · мм</div>
+          {bounds && <div className="extent-picker" role="group" aria-label="Размерная линия">
+            {axes.map((name, index) => <button key={name} aria-pressed={axis === index}
+              onClick={() => setAxis(index as Axis)}>{name} <b>{extentValue(index as Axis)}</b></button>)}
+          </div>}
+          {stock && <p>Заготовка по заданию <strong>{stock.map(dimension).join(' × ')} мм</strong></p>}
+        </> : <>
+          {feature && <p className="feature-measure"><b>{feature.kind}</b>
+            <span>{[size, feature.depth !== undefined && 'глубина ' + dimension(feature.depth) + ' мм'].filter(Boolean).join(' · ')}</span>
+          </p>}
+          {model && !feature?.point && !model.linkedElements.has(focus ?? '') &&
+            <p>Для этого элемента нет привязки к модели.</p>}
+          {control && <p>{control.parameter.replace(/ макс$/i, '')} по требованиям <strong>
+            {formatLimits(control.lower, control.upper, control.unit)}</strong></p>}
+          {cutting.length > 0 && <details className="cutting-depth" key={number}>
+            <summary>Глубина резания по переходам</summary>
+            {cutting.map(t => <p key={t.transition_code}>{t.transition_code} <strong>{dimension(t.depth_mm!)} мм</strong></p>)}
+          </details>}
+        </>}
       </div>
     </section>
   );

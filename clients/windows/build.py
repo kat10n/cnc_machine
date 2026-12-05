@@ -139,7 +139,8 @@ def main() -> None:
         web = stage / "web"
         subprocess.run(["npm.cmd", "ci"], cwd=ROOT / "frontend", check=True)
         subprocess.run(
-            ["npm.cmd", "run", "build", "--", "--base=/workplace-assets/", "--outDir", str(web)],
+            ["npm.cmd", "run", "build", "--", "--mode", "desktop",
+             "--base=/workplace-assets/", "--outDir", str(web)],
             cwd=ROOT / "frontend",
             check=True,
         )

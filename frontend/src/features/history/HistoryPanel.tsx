@@ -110,7 +110,7 @@ export function HistoryPanel({ activeRunId, onOpen, onClose }: Props) {
       </div>
 
       <footer className="history-footer">
-        <span>Показано {runs.length} {plural(runs.length, 'запуск', 'запуска', 'запусков')}</span>
+        <span>Показано {runs.length} {plural(runs.length, 'расчёт', 'расчёта', 'расчётов')}</span>
         {!exhausted && !error && (
           <button type="button" className="btn btn--secondary" disabled={loading}
                   onClick={() => void load(offset + PAGE)}>

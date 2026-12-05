@@ -19,7 +19,10 @@ import { ToastProvider, useToast } from './components/Toast';
 import { OfflineBar, StateBlock } from './components/States';
 import { SourceLink } from './components/SourceLink';
 import { WorkDialog } from './components/WorkDialog';
-import { IconDoc, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
+import { InstallPage, installUrl } from './features/install/InstallPage';
+import { IconDoc, IconDownload, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
+
+const isDesktop = import.meta.env.MODE === 'desktop' || window.cncDesktop === true;
 
 const views: Record<ViewKind, string> = {
   route: 'Маршрут',
@@ -31,7 +34,7 @@ const views: Record<ViewKind, string> = {
 function Workspace() {
   const [screen, setScreen] = useState(readScreenState);
   const [history, setHistory] = useState(false);
-  const [dialog, setDialog] = useState<'upload' | 'change' | 'operation' | null>(null);
+  const [dialog, setDialog] = useState<'upload' | 'operation' | null>(null);
   const [opening, setOpening] = useState(!screen.runId);
   const [connectionError, setConnectionError] = useState('');
   const [connectionAttempt, retryConnection] = useState(0);
@@ -100,6 +103,7 @@ function Workspace() {
   const stopped =
     run?.status === 'blocked' || run?.status === 'needs_engineer' || run?.status === 'failed';
   const summary = result?.documents.find((d) => d.kind === 'input_summary');
+  const availableViews = (Object.keys(views) as ViewKind[]).filter(v => v !== 'comparison' || run?.parent_run_id);
   useEffect(() => {
     document.title =
       (run ? run.part_id + ' · ' + views[screen.view] : 'Рабочее место') + ' — ЧПУ.Технолог';
@@ -115,15 +119,23 @@ function Workspace() {
             ЧПУ<span>.ТЕХНОЛОГ</span>
           </span>
           <div className="mast-actions">
-            <button className="mast-history" aria-label="История" onClick={() => setHistory(true)}>
+            <button className="mast-history" title="История" aria-label="История" onClick={() => setHistory(true)}>
               <IconHistory size={17} />
               История
             </button>
-            {run && (
-              <button className="accent-action" onClick={() => setDialog('upload')}>
-                <IconUpload size={16} />
-                Загрузить ZIP
-              </button>
+            <button className="accent-action" title="Загрузить ZIP" aria-label="Загрузить ZIP" onClick={() => {
+              const file = document.querySelector<HTMLInputElement>('.entry input[type="file"]');
+              if (file) file.click();
+              else setDialog('upload');
+            }} disabled={opening && !screen.runId}>
+              <IconUpload size={16} />
+              Загрузить ZIP
+            </button>
+            {!isDesktop && (
+              <a className="mast-download" title="Скачать приложение" aria-label="Скачать приложение" href={installUrl(true)}>
+                <IconDownload size={18} />
+                <span>Скачать приложение</span>
+              </a>
             )}
           </div>
         </div>
@@ -158,9 +170,10 @@ function Workspace() {
               </h1>
             </div>
             <nav className="bench-tabs" aria-label="Разделы расчёта">
-              {(Object.keys(views) as ViewKind[])
-                .filter((v) => v !== 'comparison' || run.parent_run_id)
-                .map((v) => (
+              <select aria-label="Раздел расчёта" value={screen.view} onChange={(event) => navigate({ view: event.target.value as ViewKind })}>
+                {availableViews.map(v => <option key={v} value={v}>{views[v]}</option>)}
+              </select>
+              {availableViews.map((v) => (
                   <button
                     key={v}
                     aria-current={screen.view === v ? 'page' : undefined}
@@ -194,7 +207,8 @@ function Workspace() {
                       key={run.run_id}
                       runId={run.run_id}
                       summary={summary?.artifact_id}
-                      elements={selected?.operation.feature_ids ?? []}
+                      operation={selected}
+                      stock={result.job?.stock_mm}
                     />
                     {result.job && (
                       <dl className="part-facts">
@@ -224,14 +238,7 @@ function Workspace() {
                       <span className="file-format">CSV</span>
                     </a>
                   )}
-                  <button
-                    className="change-button"
-                    disabled={waiting || run.status === 'failed'}
-                    onClick={() => setDialog('change')}
-                  >
-                    <IconUpload size={15} />
-                    Загрузить CSV изменений
-                  </button>
+                  <ChangeDialog key={run.run_id} parent={run} onCreated={created} />
                 </section>
               </aside>
               <div className="bench-content">
@@ -264,7 +271,6 @@ function Workspace() {
                     runId={run.run_id}
                     documents={result?.documents ?? []}
                     sketchIssues={result?.sketch_issues}
-                    operationsCount={operations?.length ?? 0}
                   />
                 )}
                 {screen.view === 'comparison' &&
@@ -275,10 +281,15 @@ function Workspace() {
                       onOpenRun={openRun}
                     />
                   ) : (
-                    <StateBlock
-                      title={loading || waiting ? 'Готовим сравнение' : 'Сравнение недоступно'}
-                      text={comparisonError ?? run.reason ?? ''}
-                    />
+                    <>
+                      <StateBlock
+                        title={loading || waiting ? 'Готовим сравнение' : 'Сравнение недоступно'}
+                        text={comparisonError ?? ''}
+                      />
+                      {comparisonError && <button className="btn btn--secondary" onClick={refresh}>
+                        Повторить загрузку сравнения
+                      </button>}
+                    </>
                   ))}
                 {stopped && run.parent_run_id && (screen.view !== 'comparison' || !comparison) && (
                   <button
@@ -310,13 +321,11 @@ function Workspace() {
           <OperationPanel runId={run.run_id} view={selected} issues={result?.issues ?? []} />
         </WorkDialog>
       )}
-      {dialog === 'change' && run && (
-        <ChangeDialog parent={run} onClose={() => setDialog(null)} onCreated={created} />
-      )}
     </>
   );
 }
 export function App() {
+  if (!isDesktop && new URLSearchParams(location.search).get('page') === 'install') return <InstallPage />;
   return (
     <ToastProvider>
       <Workspace />

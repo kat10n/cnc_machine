@@ -14,12 +14,15 @@ const apiProxy = {
  * Один origin: в разработке Vite проксирует /api и /health на локальный API,
  * в поставке статика раздаётся из контейнера API по тем же относительным путям.
  */
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     {
       name: 'occt-license-notices',
       generateBundle() {
+        if (mode === 'desktop') {
+          this.emitFile({ type: 'asset', fileName: 'favicon.svg', source: readFileSync('public/favicon.svg') });
+        }
         for (const name of ['license.occt.txt', 'license.occt-import-js.txt']) {
           const source = readFileSync(require.resolve('occt-import-js/dist/' + name));
           this.emitFile({ type: 'asset', fileName: 'assets/licenses/' + name, source });
@@ -34,8 +37,9 @@ export default defineConfig({
   preview: { proxy: apiProxy },
   build: {
     outDir: 'dist',
+    copyPublicDir: mode !== 'desktop',
     assetsDir: 'assets',
     sourcemap: false,
     target: 'es2022',
   },
-});
+}));

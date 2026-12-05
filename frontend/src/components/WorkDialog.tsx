@@ -26,7 +26,7 @@ export function WorkDialog({
       className={`work-dialog ${className}`.trim()}
       aria-label={title}
       ref={ref}
-      onCancel={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -34,8 +34,8 @@ export function WorkDialog({
       <div className="dialog-inner">
         <header className="dialog-head">
           <h2>{title}</h2>
-          <button className="square-button" aria-label="Закрыть" onClick={onClose}>
-            <IconClose size={18} />
+          <button type="button" className="dialog-close" title="Закрыть" aria-label="Закрыть" onClick={onClose}>
+            <IconClose size={22} />
           </button>
         </header>
         {children}
