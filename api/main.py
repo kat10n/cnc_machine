@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from cnc_team import agents, contracts as c
 from cnc_team.bundles import MAX_CHANGE, MAX_UPLOAD, read_availability
@@ -69,6 +70,34 @@ def _upload(file: UploadFile, limit: int) -> bytes:
 def _response(response: Response, run: RunRecord) -> RunRecord:
     response.headers["Location"] = f"/api/v1/runs/{run.run_id}"
     return run
+
+
+def _mount_web(app: FastAPI) -> None:
+    """Раздаёт собранный интерфейс на / и /assets, если сборка присутствует.
+
+    Без catch-all: экран восстанавливается по query-параметрам, поэтому API,
+    /health, /openapi.json и /docs остаются нетронутыми, а поставка без сборки
+    (например, при запуске только бэкенда) продолжает работать как раньше.
+    """
+    web_dir = Path(os.environ.get("CNC_WEB_DIR", Path(__file__).parent / "static"))
+    index = web_dir / "index.html"
+    if not index.is_file():
+        return
+
+    assets = web_dir / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def index_page() -> FileResponse:
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon() -> FileResponse:
+        icon = web_dir / "favicon.svg"
+        if not icon.is_file():
+            raise HTTPException(404)
+        return FileResponse(icon)
 
 
 def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) -> FastAPI:
@@ -241,6 +270,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         return Response(data, media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
+    _mount_web(app)
     return app
 
 
