@@ -133,7 +133,8 @@ function Workspace() {
             </button>
             {!isDesktop && (
               <a className="mast-download" title="Скачать приложение" aria-label="Скачать приложение" href={installUrl(true)}>
-                <IconDownload size={18} /> Скачать приложение
+                <IconDownload size={18} />
+                <span>Скачать приложение</span>
               </a>
             )}
           </div>

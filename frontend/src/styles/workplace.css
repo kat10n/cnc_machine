@@ -417,6 +417,7 @@
   .mast-inner { flex-wrap: nowrap; gap: 4px; min-height: 52px; padding-block: 4px; }
   .mast-actions { gap: 12px; flex-shrink: 0; }
   .mast-actions :is(a,button) { justify-content: center; gap: 0; width: 44px; height: 44px; padding: 0; font-size: 0; }
+  .mast-actions .mast-download span { display: none; }
   .mast-actions svg { width: 20px; height: 20px; }
   .project-heading { padding-block: 16px 8px; }
   .project-heading h1 { font-size: clamp(23px,5vw,30px); }
