@@ -20,8 +20,8 @@ export function InstallPage() {
       <p>Подключите компьютер к сети сервера ЧПУ.Технолог. Адрес этого рабочего места — <code>{server}</code>.</p>
       <div className="install-options">
         <section className="board-block"><h2>Windows</h2>
-          <p>Запустите установщик, введите адрес рабочего места и завершите установку. Открыть приложение можно из меню «Пуск».</p>
-          <a className="btn btn--primary" download href={files + 'CNC-Workplace-Setup.exe'}>Скачать установщик (.exe)</a>
+          <p>Запустите установщик и выберите, где выполнять расчёт. Для подключения к серверу введите адрес рабочего места. Для расчёта на этом компьютере выберите установку локальных служб.</p>
+          <a className="btn btn--primary" download href={files + 'CNC-Assistant-Setup.exe'}>Скачать установщик (.exe)</a>
         </section>
         <section className="board-block"><h2>Linux x86-64</h2>
           <p>Скачайте архив. В терминале из папки загрузки выполните команды. Для запуска понадобится <code>xdg-open</code>.</p>

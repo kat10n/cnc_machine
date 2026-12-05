@@ -56,7 +56,7 @@ Function SaveServer
 FunctionEnd
 Section
   SetOutPath "$INSTDIR"
-  File "..\..\dist\CNC-Workplace.exe"
+  File "../../dist/CNC-Workplace.exe"
   WriteINIStr "$INSTDIR\workplace.ini" "server" "url" "$ServerUrl"
   CreateShortcut "$SMPROGRAMS\Технолог ЧПУ.lnk" "$INSTDIR\CNC-Workplace.exe"
   CreateShortcut "$DESKTOP\Технолог ЧПУ.lnk" "$INSTDIR\CNC-Workplace.exe"

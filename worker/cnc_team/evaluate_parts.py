@@ -3,13 +3,14 @@ import argparse
 import csv
 import io
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
 
+from .bundles import unpack_bundle
 from .contracts import RunContext
-from .intake import PARTS_DIR, build_manifest, read_verified
+from .intake import build_manifest, read_verified
 from .runtime import initial_requests
 
 
@@ -19,16 +20,7 @@ def check_package(directory: Path, team: int, revision: str):
     if len(matches) != 1:
         raise ValueError(f"Ожидался один ZIP участника {team}, найдено {len(matches)}.")
     with TemporaryDirectory(prefix=f"cnc-{part}-") as tmp:
-        root = Path(tmp)
-        with ZipFile(matches[0]) as archive:
-            # Читаем только содержимое папки материалов выбранного участника.
-            for member in archive.infolist():
-                parts = PurePosixPath(member.filename).parts
-                if not parts or parts[0] != PARTS_DIR:
-                    continue
-                if ".." in parts or "\\" in member.filename:
-                    raise ValueError("В ZIP встретился путь за пределами папки материалов.")
-                archive.extract(member, root)
+        root = unpack_bundle(matches[0], Path(tmp))
         manifest = build_manifest(root, part_id=part)
         context = RunContext(run_id=uuid4(), part_id=part, revision=revision,
                              dataset_version=manifest.dataset_version, as_of=manifest.as_of)

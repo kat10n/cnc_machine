@@ -1,0 +1,23 @@
+<service>
+  <id>CncAssistantPipeline</id>
+  <name>CNC Assistant Pipeline</name>
+  <description>Processes CNC calculations from the local queue.</description>
+  <executable>%BASE%\python\python.exe</executable>
+  <arguments>-m cnc_team.worker</arguments>
+  <workingdirectory>%BASE%\app</workingdirectory>
+  <env name="CNC_DATA_DIR" value="%ProgramData%\CNC Assistant\data" />
+  <env name="CNC_FIXTURE_DIR" value="%BASE%\app\fixture" />
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+  <depend>CncAssistantApi</depend>
+  <startmode>Automatic</startmode>
+  <stoptimeout>25 sec</stoptimeout>
+  <logpath>%ProgramData%\CNC Assistant\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <onfailure action="restart" delay="10 sec" />
+</service>

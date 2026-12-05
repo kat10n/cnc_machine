@@ -4,7 +4,7 @@ from io import BytesIO, StringIO
 import struct
 from importlib.util import find_spec
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
@@ -64,15 +64,19 @@ class APIContractTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA") and find_spec("numpy"),
                          "Нужны комплект участника и зависимости worker[telemetry]")
-    def test_optional_dat_is_downloadable_and_checked_on_recalculation(self):
-        archive = BytesIO(Path(os.environ["CNC_TEAM_DATA"]).read_bytes())
+    def test_repacked_bundle_with_optional_dat_supports_download_and_recalculation(self):
+        archive = BytesIO()
         signal = struct.pack("<BII2d", 0xA1, 25, 2, -1., 1.)
         record = struct.pack("<BI", 0xA0, 15227).ljust(15227, bytes(1))
         record += struct.pack("<BII", 1, 9, 0) + signal + bytes(5)
-        with ZipFile(archive, "a") as bundle:
-            prefix = next(p.split("00_Общие_материалы/")[0] for p in bundle.namelist()
-                          if "00_Общие_материалы/" in p)
-            bundle.writestr(prefix + "Вибрации/контроль.DAT", record)
+        with ZipFile(os.environ["CNC_TEAM_DATA"]) as original, ZipFile(archive, "w") as bundle:
+            for entry in original.infolist():
+                if entry.is_dir():
+                    continue
+                name = PurePosixPath(entry.filename).name
+                target = name if name.startswith("NP-04") else f"Материалы цеха/Выпуск 1/{name}"
+                bundle.writestr(target, original.read(entry))
+            bundle.writestr("Данные с приборов/Смена 1/контроль.DAT", record)
         with TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp))) as client:
             request = client.post(PREFIX, data={"part_id": "NP-04", "revision": "dat-test"},
                                   files={"bundle": ("part.zip", archive.getvalue())})

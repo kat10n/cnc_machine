@@ -22,6 +22,8 @@ import { WorkDialog } from './components/WorkDialog';
 import { InstallPage, installUrl } from './features/install/InstallPage';
 import { IconDoc, IconDownload, IconHistory, IconLayers, IconUpload, IconAlert } from './components/Icons';
 
+const isDesktop = import.meta.env.MODE === 'desktop' || window.cncDesktop === true;
+
 const views: Record<ViewKind, string> = {
   route: 'Маршрут',
   forecast: 'Прогноз',
@@ -129,9 +131,11 @@ function Workspace() {
               <IconUpload size={16} />
               Загрузить ZIP
             </button>
-            <a className="mast-download" title="Скачать приложение" aria-label="Скачать приложение" href={installUrl(true)}>
-              <IconDownload size={18} /> Скачать приложение
-            </a>
+            {!isDesktop && (
+              <a className="mast-download" title="Скачать приложение" aria-label="Скачать приложение" href={installUrl(true)}>
+                <IconDownload size={18} /> Скачать приложение
+              </a>
+            )}
           </div>
         </div>
       </header>
@@ -320,7 +324,7 @@ function Workspace() {
   );
 }
 export function App() {
-  if (new URLSearchParams(location.search).get('page') === 'install') return <InstallPage />;
+  if (!isDesktop && new URLSearchParams(location.search).get('page') === 'install') return <InstallPage />;
   return (
     <ToastProvider>
       <Workspace />
