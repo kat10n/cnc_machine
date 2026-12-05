@@ -482,6 +482,7 @@ class DocumentRef(Record):
 
 class ExportOutput(Message):
     documents: tuple[DocumentRef, ...]
+    sketch_issues: tuple[Issue, ...] = ()
 
     @model_validator(mode="after")
     def check_package(self) -> Self:

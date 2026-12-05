@@ -31,6 +31,7 @@ class RunResult(BaseModel):
     forecast: c.ForecastOutput | None = None
     operations: list[OperationView] = []
     documents: tuple[c.DocumentRef, ...] = ()
+    sketch_issues: tuple[c.Issue, ...] = ()
     issues: list[c.Issue] = []
     attempts: int = 0
 
@@ -136,6 +137,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                part_id: Annotated[str, Form(pattern=r"^[\w-]+$", min_length=1, max_length=50)],
                revision: Annotated[str, Form(min_length=1, max_length=100)],
                mode: Annotated[Mode, Form()] = "live",
+               include_sketches: Annotated[bool, Form()] = False,
                idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None):
         if mode == "fixture" and not request.app.state.allow_fixtures:
             _fail(422, "FIXTURES_DISABLED", "Учебный режим отключён в конфигурации сервера.")
@@ -146,7 +148,8 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
             _fail(422, "INVALID_ARCHIVE", "Ожидается ZIP с комплектом участника.")
         try:
             run = request.app.state.store.enqueue(part_id=part_id, revision=revision.strip(),
-                                                 mode=mode, payload=payload, key=idempotency_key)
+                                                 mode=mode, payload=payload, key=idempotency_key,
+                                                 include_sketches=include_sketches)
         except RunConflict as exc:
             _fail(409, "IDEMPOTENCY_CONFLICT", str(exc))
         return _response(response, run)
@@ -173,7 +176,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         packet, index = read_package(folder)
         return RunResult(run=job, context=ctx, job=packet.job, rules=packet.rules, forecast=packet.forecast,
                          attempts=summary["attempts"], operations=operation_views(packet, index),
-                         documents=index.documents)
+                         documents=index.documents, sketch_issues=index.sketch_issues)
 
     @app.post(prefix + "/{run_id}/rule-questions", response_model=c.RulesOutput)
     def ask_rule_question(run_id: UUID, payload: RuleQuestionRequest, request: Request):

@@ -1,5 +1,6 @@
 """Проверки HTTP-контракта и сквозной обработки NP-04."""
 from io import BytesIO
+from importlib.util import find_spec
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -31,6 +32,8 @@ class APIContractTests(unittest.TestCase):
             self.assertEqual(link, replay.headers["location"])
             conflict = client.post(PREFIX, data={**fields, "revision": "other"}, files=files, headers=headers)
             self.assertEqual(409, conflict.status_code)
+            conflict = client.post(PREFIX, data={**fields, "include_sketches": "true"}, files=files, headers=headers)
+            self.assertEqual(409, conflict.status_code)
             self.assertEqual(409, client.get(link + "/result").status_code)
             bad = client.post(PREFIX, data=fields, files={"bundle": ("file.txt", b"no zip")})
             self.assertEqual(422, bad.status_code)
@@ -57,11 +60,12 @@ class APIContractTests(unittest.TestCase):
 
     def check_recalculation(self, archive, mode):
         change = b"machine_id,available,scenario,note\nM01,no,REPLAY,Test\n"
+        check_sketches = find_spec("reportlab") is not None
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             store = RunStore(root)
             with TestClient(create_app(root, allow_fixtures=mode == "fixture")) as client:
-                fields = {"part_id": "NP-04", "revision": "training"}
+                fields = {"part_id": "NP-04", "revision": "training", "include_sketches": str(check_sketches).lower()}
                 if mode == "fixture":
                     fields["mode"] = mode
                 first = client.post(PREFIX, data=fields,
@@ -98,6 +102,20 @@ class APIContractTests(unittest.TestCase):
                     m03 = next(row for row in pocket["candidates"] if row["workstation_id"] == "M03")
                     self.assertEqual(("OPERATION_UNSUPPORTED", None), (m03["code"], m03["risk"]))
                     detail = route["OP60"]
+                    if check_sketches:
+                        self.assertTrue(result["run"]["include_sketches"])
+                        self.assertEqual([], result["sketch_issues"])
+                        for code in ("OP30", "OP60"):
+                            item = route[code]
+                            sketch = next(doc for doc in item["documents"] if doc["kind"] == "sketch")
+                            self.assertEqual([item["operation"]["number"]], sketch["operation_numbers"])
+                            body = restarted.get(url + "/artifacts/" + sketch["artifact_id"])
+                            self.assertEqual(200, body.status_code)
+                            self.assertTrue(body.content.startswith(b"%PDF-"))
+                            operation_card = next(doc for doc in item["documents"] if doc["kind"] == "operation_card")
+                            word = Document(BytesIO(restarted.get(url + "/artifacts/" + operation_card["artifact_id"]).content))
+                            targets = [rel.target_ref for rel in word.part.rels.values() if rel.is_external]
+                            self.assertIn(sketch["artifact_id"], targets)
                     check = next(row for row in detail["inspections"] if row["requirement_id"] == "RQ-25")
                     self.assertEqual((10.0, 10.015, "INS-04", "Подлежит измерению"),
                                      (check["lower"], check["upper"], check["instrument_id"], check["conclusion"]))

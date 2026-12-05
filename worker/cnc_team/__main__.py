@@ -74,18 +74,33 @@ def register(args):
     print(f"Запуск {context.run_id} зарегистрирован в PostgreSQL.")
 
 
+def _sketch_operations(args) -> tuple[str, ...] | None:
+    if args.sketches is None:
+        return ()
+    return tuple(args.sketches) or None
+
+
+def _print_sketch_issues(package: c.ExportOutput) -> None:
+    for issue in package.sketch_issues:
+        print(f"КЭ: {issue.message}", file=sys.stderr)
+
+
 def run_one(args):
     context, manifest = read_run(args.run)
     request = INTERFACES[args.role][0].model_validate_json(args.request.read_bytes())
     if request.context != context:
         raise ValueError("Сообщение принадлежит другому запуску. Используйте соответствующий --run.")
     with new_directory(args.out) as output_dir:
-        files = RunFiles(args.data.resolve(), manifest, output_dir)
+        if args.sketches is not None and args.role != "export":
+            raise ValueError("Параметр --sketches применяется к агенту export.")
+        files = RunFiles(args.data.resolve(), manifest, output_dir, _sketch_operations(args))
         run = getattr(agents.bind(files), args.role)
         response = run(request)
         validate_response(request, response, INTERFACES[args.role][1])
         (output_dir / "response.json").write_text(response.model_dump_json(indent=2) + "\n",
                                                  encoding="utf-8")
+    if isinstance(response, c.ExportOutput):
+        _print_sketch_issues(response)
     print(args.out / "response.json")
 
 
@@ -119,7 +134,7 @@ def review_and_export(args):
         raise ValueError("Маршрут, прогноз и манифест должны принадлежать одному запуску.")
 
     with new_directory(args.out) as destination:
-        roles = agents.bind(RunFiles(args.data.resolve(), manifest, destination))
+        roles = agents.bind(RunFiles(args.data.resolve(), manifest, destination, _sketch_operations(args)))
         review = roles.review(request)
         validate_response(request, review, c.ReviewOutput)
 
@@ -133,6 +148,7 @@ def review_and_export(args):
             package = roles.export(handoff)
             validate_response(handoff, package, c.ExportOutput)
             save("response.json", package)
+            _print_sketch_issues(package)
     print(f"{review.status}: {args.out}")
     for issue in review.issues:
         print(f"{issue.operation_number or 'Маршрут'} · {issue.code}: {issue.message}")
@@ -145,7 +161,7 @@ def run_workflow(args):
     if not from_route_request and context.purpose == "fixture":
         raise ValueError("Эти сообщения предназначены для проверки отдельных агентов. Для расчёта используйте init.")
     with new_directory(args.out) as out:
-        files = RunFiles(args.data.resolve(), manifest, out)
+        files = RunFiles(args.data.resolve(), manifest, out, _sketch_operations(args))
         roles = agents.bind(files)
         trace_dir = out / "trace"
         trace_dir.mkdir()
@@ -156,6 +172,8 @@ def run_workflow(args):
             (trace_dir / f"{name}-out.json").write_text(response.model_dump_json(indent=2), encoding="utf-8")
 
         if not from_route_request:
+            for name, model in (("context", context), ("manifest", manifest)):
+                (out / f"{name}.json").write_text(model.model_dump_json(indent=2) + "\n", encoding="utf-8")
             result = run_pipeline(roles, *initial_requests(context, manifest), observe=write_trace)
         else:
             payload = json.loads(args.request.read_bytes())
@@ -192,8 +210,9 @@ def run_workflow(args):
             (trace_dir / "forecast-01-out.json").write_text(plan.forecast.model_dump_json(indent=2) + "\n",
                                                             encoding="utf-8")
             result = run_route_pipeline(roles, plan, observe=write_trace)
-            if result.export is not None:
-                (out / "response.json").write_text(result.export.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        if result.export is not None:
+            (out / "response.json").write_text(result.export.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            _print_sketch_issues(result.export)
         summary = {"status": result.status, "attempts": result.attempts, "reason": result.reason,
                    "issues": [issue.model_dump(mode="json") for issue in result.issues]}
         (out / "result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -256,6 +275,9 @@ def main(argv=None):
     full.add_argument("--run", required=True, type=Path)
     full.add_argument("--data", required=True, type=Path)
     full.add_argument("--out", required=True, type=Path)
+    for command in (single, pair, routed, full):
+        command.add_argument("--sketches", nargs="*", metavar="НОМЕР",
+                             help="КЭ по номерам операций. Без номеров: карман и чистовое отверстие.")
     db = cmd.add_parser("register", help="Зарегистрировать подготовленный запуск в общей PostgreSQL")
     db.add_argument("--run", type=Path, required=True)
     args = parser.parse_args(argv)
