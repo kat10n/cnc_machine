@@ -11,6 +11,7 @@ from ..pipeline import validate_response
 from ..runtime import RunFiles
 from ._cards import write_cards
 from ._summaries import write_summaries
+from ._vibration import write_vibration
 from .geometry import finished_size_issue
 
 
@@ -72,6 +73,7 @@ def run(request: ExportInput, *, files: RunFiles) -> ExportOutput:
         documents.extend(write_summaries(request, forecast_form, files.output_dir, source_links=source_links))
     except (BadZipFile, PackageNotFoundError, KeyError) as exc:
         raise ValueError("Не удалось прочитать структуру DOCX в формах A07_01 или A07_02.") from exc
+    documents.extend(write_vibration(files))
     package = ExportOutput(context=request.context, documents=(*documents, *sketches), sketch_issues=sketch_issues)
     validate_response(request, package, ExportOutput)
     return package

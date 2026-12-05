@@ -15,7 +15,7 @@ import type {
   RunResult,
 } from './types';
 
-export const MAX_BUNDLE_BYTES = 32 * 1024 * 1024; // 32 МиБ
+export const MAX_BUNDLE_BYTES = 96 * 1024 * 1024; // 96 МиБ
 export const MAX_CHANGE_BYTES = 64 * 1024; // 64 КиБ
 export const API_PREFIX = '/api/v1/runs';
 
@@ -189,6 +189,7 @@ export const api = {
   submitRun(input: SubmitRunInput): Promise<RunRecord> {
     const form = new FormData();
     form.append('bundle', input.bundle, input.bundle.name);
+    form.append('include_sketches', 'true');
     form.append('part_id', input.part_id);
     form.append('revision', input.revision);
     form.append('mode', input.mode);

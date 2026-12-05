@@ -90,6 +90,14 @@ def _select_files(root: Path, part_id: str) -> dict[str, Path]:
                     if re.fullmatch(r"!?A10_01(?:_.*)?", p.stem) and p.is_file()]
     if observations:
         files["A10_01"] = _only(observations, "A10_01")
+    # Optional captures belong to this part, the common materials, or the
+    # vibration directory beside the common materials. Exclude other parts.
+    recordings = {p for base in (part_dir, common, parts / "Вибрации")
+                  for p in base.rglob("*") if p.is_file() and p.suffix.lower() == ".dat"}
+    recordings.update(p for p in parts.iterdir() if p.is_file() and p.suffix.lower() == ".dat")
+    for path in sorted(recordings):
+        relative = path.relative_to(root).as_posix().encode("utf-8")
+        files["DAT_" + hashlib.sha256(relative).hexdigest()] = path
     for file_id, path in files.items():
         if not path.is_file() or not path.resolve().is_relative_to(root):
             raise ValueError(f"{file_id}: исходный файл отсутствует или вне папки комплекта.")

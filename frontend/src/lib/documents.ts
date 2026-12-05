@@ -1,4 +1,4 @@
-import type { DocumentKind } from '../api/types';
+import type { DocumentKind, DocumentRef } from '../api/types';
 
 export const DOCUMENT_TITLES: Record<DocumentKind, string> = {
   route_card: 'Маршрутная карта',
@@ -7,7 +7,8 @@ export const DOCUMENT_TITLES: Record<DocumentKind, string> = {
   input_summary: 'Сводка по детали',
   risk_summary: 'Сводка рисков',
   questions: 'Вопросы технологу',
-  sketch: 'Эскиз',
+  sketch: 'Карта эскизов',
+  vibration_summary: 'Показатели осциллограмм',
 };
 
 export const DOCUMENT_SHORT: Record<DocumentKind, string> = {
@@ -17,10 +18,16 @@ export const DOCUMENT_SHORT: Record<DocumentKind, string> = {
   input_summary: 'ВС',
   risk_summary: 'РСК',
   questions: 'ВОП',
-  sketch: 'ЭСК',
+  sketch: 'КЭ',
+  vibration_summary: 'DAT',
 };
 
 export function documentTitle(kind: DocumentKind, section: string | null): string {
   const base = DOCUMENT_TITLES[kind] ?? kind;
   return section ? `${base} · ${section}` : base;
+}
+
+
+export function sharedDocument(doc: DocumentRef): boolean {
+  return doc.kind === 'route_card' || doc.operation_numbers.length === 0;
 }

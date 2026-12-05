@@ -3,7 +3,7 @@ server {
     server_name localhost;
     root /usr/share/nginx/html;
     index index.html;
-    client_max_body_size 34m;
+    client_max_body_size 98m;
 
     location ~ ^/(api/|health$|openapi\.json$|docs(/|$)|redoc$) {
         error_page 502 504 = @gpu_api_unreachable;

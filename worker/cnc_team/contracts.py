@@ -469,7 +469,7 @@ class ExportInput(Message):
 
 DocumentKind = Literal[
     "route_card", "operation_card", "inspection_card", "input_summary",
-    "risk_summary", "questions", "sketch",
+    "risk_summary", "questions", "sketch", "vibration_summary",
 ]
 
 
@@ -486,6 +486,8 @@ class ExportOutput(Message):
 
     @model_validator(mode="after")
     def check_package(self) -> Self:
+        if len({d.artifact_id for d in self.documents}) != len(self.documents):
+            raise ValueError("В описи повторяется имя выходного файла.")
         required = {"route_card", "operation_card", "inspection_card", "input_summary",
                     "risk_summary", "questions"}
         if missing := required - {doc.kind for doc in self.documents}:

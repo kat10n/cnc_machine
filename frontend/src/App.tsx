@@ -284,6 +284,7 @@ function Workspace() {
                   <DocumentsView
                     runId={run.run_id}
                     documents={result?.documents ?? []}
+                    sketchIssues={result?.sketch_issues}
                     operationsCount={operations?.length ?? 0}
                   />
                 )}

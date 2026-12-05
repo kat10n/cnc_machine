@@ -9,7 +9,7 @@ RUN apt-get update \
 
 COPY worker/pyproject.toml worker/pyproject.toml
 COPY worker/cnc_team worker/cnc_team
-RUN pip install --no-cache-dir './worker[sketch]'
+RUN pip install --no-cache-dir './worker[sketch,telemetry]'
 COPY worker/examples/np04-route worker/examples/np04-route
 
 ENV CNC_DATA_DIR=/data CNC_FIXTURE_DIR=/app/worker/examples/np04-route

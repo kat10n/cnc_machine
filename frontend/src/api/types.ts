@@ -152,7 +152,8 @@ export type DocumentKind =
   | 'input_summary'
   | 'risk_summary'
   | 'questions'
-  | 'sketch';
+  | 'sketch'
+  | 'vibration_summary';
 
 export interface DocumentRef {
   kind: DocumentKind;
@@ -176,6 +177,7 @@ export interface RunResult {
   forecast: ForecastOutput | null;
   operations: OperationView[];
   documents: DocumentRef[];
+  sketch_issues?: Issue[];
   issues: Issue[];
   attempts: number;
 }

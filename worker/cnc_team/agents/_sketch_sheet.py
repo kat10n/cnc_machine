@@ -120,6 +120,7 @@ def _register_fonts() -> None:
         (Path("C:/Windows/Fonts"), "times.ttf", "timesbd.ttf"),
         (Path("/System/Library/Fonts/Supplemental"), "Times New Roman.ttf", "Times New Roman Bold.ttf"),
         (Path("/usr/share/fonts/truetype/liberation2"), "LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf"),
+        (Path("/usr/share/fonts/liberation-serif-fonts"), "LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf"),
         (Path("/usr/share/fonts/truetype/dejavu"), "DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf"),
     )
     for folder, regular, bold in candidates:

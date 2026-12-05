@@ -12,6 +12,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.text.paragraph import Paragraph
 
+from ._docx_save import save_docx
 from ..contracts import DocumentRef, ExportInput, Feature, MachineRisk, Requirement, SourceRef
 
 
@@ -237,7 +238,7 @@ def _write_forecast(request: ExportInput, template: bytes, path: Path) -> None:
             label = "операция" if len(numbers) == 1 else "операции"
             doc.add_paragraph(f"{machine_id}, {label} {', '.join(numbers)}. {rationale}")
     doc.core_properties.title = f"Сводка прогноза отказов. {request.context.part_id}"
-    doc.save(path)
+    save_docx(doc, path)
 
 
 def write_summaries(request: ExportInput, forecast_template: bytes, output_dir: Path,

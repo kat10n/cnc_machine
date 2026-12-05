@@ -92,13 +92,14 @@ def _mount_web(app: FastAPI) -> None:
     if not index.is_file():
         return
 
+    app.mount("/workplace-assets", StaticFiles(directory=web_dir), name="workplace-assets")
     assets = web_dir / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
 
     @app.get("/", include_in_schema=False)
     def index_page() -> FileResponse:
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
 
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon() -> FileResponse:

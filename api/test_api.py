@@ -1,5 +1,7 @@
 """Проверки HTTP-контракта и сквозной обработки NP-04."""
-from io import BytesIO
+import csv
+from io import BytesIO, StringIO
+import struct
 from importlib.util import find_spec
 import os
 from pathlib import Path
@@ -57,6 +59,40 @@ class APIContractTests(unittest.TestCase):
         for mode in ("live", "fixture"):
             with self.subTest(mode=mode):
                 self.check_recalculation(archive, mode)
+
+    @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA") and find_spec("numpy"),
+                         "Нужны комплект участника и зависимости worker[telemetry]")
+    def test_optional_dat_is_downloadable_and_checked_on_recalculation(self):
+        archive = BytesIO(Path(os.environ["CNC_TEAM_DATA"]).read_bytes())
+        signal = struct.pack("<BII2d", 0xA1, 25, 2, -1., 1.)
+        record = struct.pack("<BI", 0xA0, 15227).ljust(15227, bytes(1))
+        record += struct.pack("<BII", 1, 9, 0) + signal + bytes(5)
+        with ZipFile(archive, "a") as bundle:
+            prefix = next(p.split("00_Общие_материалы/")[0] for p in bundle.namelist()
+                          if "00_Общие_материалы/" in p)
+            bundle.writestr(prefix + "Вибрации/контроль.DAT", record)
+        with TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp))) as client:
+            request = client.post(PREFIX, data={"part_id": "NP-04", "revision": "dat-test"},
+                                  files={"bundle": ("part.zip", archive.getvalue())})
+            self.assertEqual(202, request.status_code, request.text)
+            store = RunStore(Path(tmp))
+            self.assertTrue(process_next(store, FIXTURE))
+            base = request.headers["location"]
+            result = client.get(base + "/result").json()
+            summary, = [d for d in result["documents"] if d["kind"] == "vibration_summary"]
+            self.assertEqual([], summary["operation_numbers"])
+            response = client.get(base + "/artifacts/" + summary["artifact_id"])
+            self.assertEqual(200, response.status_code)
+            _, channel = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
+            self.assertEqual(["A", "2", "-1", "1", "0", "1", "1", "-2"], channel[2:])
+
+            change = client.post(base + "/recalculations",
+                                 files={"change": ("change.csv", b"machine_id,available\nM01,no\n")})
+            self.assertEqual(202, change.status_code)
+            self.assertTrue(process_next(store, FIXTURE))
+            replay = client.get(change.headers["location"] + "/artifacts/vibration.csv")
+            self.assertEqual(200, replay.status_code)
+            self.assertEqual(response.content, replay.content)
 
     def check_recalculation(self, archive, mode):
         change = b"machine_id,available,scenario,note\nM01,no,REPLAY,Test\n"

@@ -9,7 +9,7 @@ from zipfile import ZipFile
 from .intake import COMMON_DIR, PARTS_DIR
 
 
-MAX_UPLOAD = 32 * 1024 * 1024
+MAX_UPLOAD = 96 * 1024 * 1024
 MAX_UNPACKED = 128 * 1024 * 1024
 MAX_CHANGE = 64 * 1024
 

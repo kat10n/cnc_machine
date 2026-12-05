@@ -16,6 +16,7 @@ from docx.shared import RGBColor
 from docx.table import Table, _Row
 from docx.text.paragraph import Paragraph
 
+from ._docx_save import save_docx
 from ..contracts import DocumentRef, ExportInput, Requirement, Transition
 
 
@@ -143,7 +144,7 @@ def _header(heading, metadata, req: ExportInput, title: str, fields: list[str]):
 
 
 def _save(doc, output_dir, name, kind, operation_numbers):
-    doc.save(output_dir / name)
+    save_docx(doc, output_dir / name)
     return DocumentRef(kind=kind, artifact_id=name, operation_numbers=operation_numbers)
 
 

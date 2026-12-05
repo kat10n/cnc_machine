@@ -522,7 +522,11 @@
   font-size: 13px;
   font-weight: 550;
 }
-.document-pills a:first-child {
+.output-group { margin-top: 16px; }
+.output-group h3 { font-size: 13px; font-weight: 600; color: #505b55; margin: 0; }
+.output-group .document-pills { margin-top: 6px; }
+.document-pills small { font-size: 10px; }
+.document-pills .route-download {
   background: #a84b1b;
   border-color: #a84b1b;
   color: white;

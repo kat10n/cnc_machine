@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { OperationView, RunResult } from '../../api/types';
 import { artifactUrl } from '../../api/client';
-import { IconArrowRight, IconDoc, IconDownload, IconLayers } from '../../components/Icons';
+import { IconArrowRight, IconDownload } from '../../components/Icons';
+import { DOCUMENT_SHORT, documentTitle, sharedDocument } from '../../lib/documents';
 import { operationKey } from './RouteTable';
 import { statusLabel } from '../../components/StatusBadge';
 
@@ -40,11 +41,15 @@ export function RouteBoard({
     names?.get(v.operation.operation_code) ||
     v.transitions[0]?.description.split('. ')[0] ||
     v.operation.operation_code;
-  const route = result.documents.find((d) => d.kind === 'route_card');
-  const card = selected?.documents.find(
-    (d) => d.kind === 'operation_card' && d.operation_numbers.includes(selected.operation.number),
-  );
-  const inspection = selected?.documents.find((d) => d.kind === 'inspection_card');
+  const selectedIds = new Set(selected?.documents.map(d => d.artifact_id));
+  const otherOperations = 'Карты остальных операций';
+  const groups = [
+    { name: 'На деталь', docs: result.documents.filter(sharedDocument) },
+    { name: `Для операции ${selected?.operation.number ?? ''}`,
+      docs: result.documents.filter(d => !sharedDocument(d) && selectedIds.has(d.artifact_id)) },
+    { name: otherOperations,
+      docs: result.documents.filter(d => !sharedDocument(d) && !selectedIds.has(d.artifact_id)) },
+  ];
   const stations = [...new Set(ops.map(({ operation }) => operation.workstation_id))];
   const machineCount =
     machines && stations.length && stations.every((id) => machines.has(id))
@@ -142,26 +147,26 @@ export function RouteBoard({
               Все {result.documents.length} <IconArrowRight size={14} />
             </button>
           </header>
-          <div className="document-pills">
-            {route && (
-              <a href={artifactUrl(result.run.run_id, route.artifact_id)}>
-                <IconDownload size={16} />
-                Маршрутная карта
-              </a>
-            )}
-            {card && (
-              <a href={artifactUrl(result.run.run_id, card.artifact_id)}>
-                <IconDoc size={16} />
-                ОК {selected?.operation.number}
-              </a>
-            )}
-            {inspection && (
-              <a href={artifactUrl(result.run.run_id, inspection.artifact_id)}>
-                <IconLayers size={16} />
-                ОК-ТК {inspection.operation_numbers.join(', ')}
-              </a>
-            )}
-          </div>
+          {groups.filter(group => group.docs.length > 0).map(group => (
+            <div className="output-group" key={group.name}>
+              <h3>{group.name}</h3>
+              <div className="document-pills">
+                {group.docs.map(doc => (
+                  <a key={doc.artifact_id} href={artifactUrl(result.run.run_id, doc.artifact_id)}
+                     title={documentTitle(doc.kind, doc.section)}
+                     className={doc.kind === 'route_card' ? 'route-download' : undefined}>
+                    <IconDownload size={15} />
+                    {group.name === otherOperations ? DOCUMENT_SHORT[doc.kind] : documentTitle(doc.kind, doc.section)}
+                    {!sharedDocument(doc) && ` · ${doc.operation_numbers.join(', ')}`}
+                    <small>{doc.artifact_id.split('.').pop()?.toUpperCase()}</small>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ))}
+          {result.sketch_issues?.map(issue => (
+            <p key={issue.code + issue.operation_number} className="small">{issue.message}</p>
+          ))}
         </section>
       )}
     </div>

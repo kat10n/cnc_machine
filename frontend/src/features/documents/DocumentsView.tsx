@@ -1,6 +1,6 @@
 import { artifactUrl } from '../../api/client';
-import type { DocumentRef } from '../../api/types';
-import { documentTitle, DOCUMENT_SHORT } from '../../lib/documents';
+import type { DocumentRef, Issue } from '../../api/types';
+import { documentTitle, DOCUMENT_SHORT, sharedDocument } from '../../lib/documents';
 import { IconDownload } from '../../components/Icons';
 import { EmptyState } from '../../components/States';
 
@@ -12,10 +12,12 @@ export function DocumentsView({
   runId,
   documents,
   operationsCount,
+  sketchIssues,
 }: {
   runId: string;
   documents: DocumentRef[];
   operationsCount: number;
+  sketchIssues?: Issue[];
 }) {
   if (!documents.length) {
     return (
@@ -26,9 +28,8 @@ export function DocumentsView({
     );
   }
 
-  const isShared = (doc: DocumentRef) => doc.kind === 'route_card' || !doc.operation_numbers.length;
-  const shared = documents.filter(isShared);
-  const perOperation = documents.filter(doc => !isShared(doc));
+  const shared = documents.filter(sharedDocument);
+  const perOperation = documents.filter(doc => !sharedDocument(doc));
 
   return (
     <div className="stack">
@@ -41,9 +42,9 @@ export function DocumentsView({
           </span>
         </div>
         <div className="card__body">
-          <p className="small muted" style={{ marginBottom: 16 }}>
-            Здесь можно скачать все документы этого расчёта. Маршрутная карта относится ко всей детали, операционные карты — к отдельным операциям.
-          </p>
+          {sketchIssues?.map(issue => (
+            <p key={issue.code + issue.operation_number} className="small">{issue.message}</p>
+          ))}
 
           {shared.length ? (
             <>

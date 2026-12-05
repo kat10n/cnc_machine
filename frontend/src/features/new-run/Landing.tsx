@@ -153,7 +153,7 @@ export function Landing({ onCreated }: Props) {
           </button>
         </div>
         <span id="bundle-hint" className="field__hint">
-          {fileError ? <span className="field__error">{fileError}</span> : 'ZIP до 32 МБ.'}
+          {fileError ? <span className="field__error">{fileError}</span> : 'Осциллограммы DiSco (.dat) можно добавить в папку «Вибрации» рядом с «00_Общие_материалы» внутри ZIP.'}
         </span>
 
         <div className="form-row">
