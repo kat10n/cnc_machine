@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:windows": "npm run build && node desktop/build.mjs",
+    "build:linux": "npm run build && node desktop/build.mjs linux",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

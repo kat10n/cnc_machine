@@ -28,7 +28,28 @@ command -v xdg-open >/dev/null || {
     exit 1
 }
 
-applications="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+applications="$data_dir/applications"
+package_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+client_dir="$data_dir/cnc-assistant"
+exec_line="xdg-open $url"
+terminal=false
+
+if [[ -f "$package_dir/CNC-Technologist" ]]; then
+    launcher="$client_dir/CNC-Technologist"
+    # Characters below require extra escaping in the Desktop Entry Exec field.
+    case "$launcher" in
+        *['"%$`']*|*$'\n'*|*$'\r'*|*'\'*)
+            printf 'Choose an XDG_DATA_HOME path without control or special characters.\n' >&2
+            exit 2
+            ;;
+    esac
+    mkdir -p -- "$client_dir"
+    install -m 755 -- "$package_dir/CNC-Technologist" "$launcher"
+    exec_line="\"$launcher\" -api $url"
+    terminal=true
+fi
+
 mkdir -p -- "$applications"
 file=$(mktemp "$applications/.cnc-assistant.XXXXXX")
 trap 'rm -f -- "$file"' EXIT
@@ -36,11 +57,11 @@ trap 'rm -f -- "$file"' EXIT
 cat > "$file" <<EOF
 [Desktop Entry]
 Type=Application
-Name=CNC Assistant
-Comment=Open CNC Assistant WebUI
-Exec=xdg-open $url
+Name=ЧПУ.Технолог
+Comment=Рабочее место технолога ЧПУ
+Exec=$exec_line
 Icon=applications-engineering
-Terminal=false
+Terminal=$terminal
 Categories=Office;
 EOF
 

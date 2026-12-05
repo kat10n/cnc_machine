@@ -1,4 +1,4 @@
-// A thin Windows client. Only the UI bundle and the CAD viewer are embedded.
+// A thin client with the UI bundle and the CAD viewer.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -21,6 +22,9 @@ import (
 var bundle embed.FS
 
 func openWindow(address string) error {
+	if runtime.GOOS == "linux" {
+		return exec.Command("xdg-open", address).Start()
+	}
 	for _, key := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
 		if root := os.Getenv(key); root != "" {
 			edge := filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe")
