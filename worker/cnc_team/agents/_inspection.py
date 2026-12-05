@@ -16,6 +16,8 @@ _ENVELOPE = re.compile(rf"({_NUMBER})\s*[×хx]\s*({_NUMBER})\s*[×хx]\s*({_NUM
 _UNCERTAINTY = re.compile(
     rf"\bрасширенная\s+(?:погрешность|неопредел[её]нность)(?:\s+в учебном примере)?"
     rf"\s*[:=]?\s*±?\s*({_NUMBER})\s*(мкм|мм)\b", re.I)
+_STEP_DIAMETERS = {"диаметр ступени", "диаметр цековки"}
+_STEP_DEPTHS = {"глубина ступени", "глубина цековки", "глубина от низа", "глубина от нижней плоскости"}
 
 
 def _words(text: str) -> str:
@@ -88,9 +90,9 @@ def _geometry_error(req: Requirement, feature: Feature, row: dict[str, str], bou
     if _unit(req.unit) != "mm":
         return ""
     parameter = _words(req.parameter)
-    if parameter == "диаметр":
+    if parameter == "диаметр" or parameter in _STEP_DIAMETERS:
         value = feature.diameter_mm
-    elif parameter == "глубина от верха":
+    elif parameter == "глубина от верха" or parameter in _STEP_DEPTHS:
         value = feature.depth_mm
     elif parameter in ("x центра", "y центра", "x оси", "y оси") and feature.center_mm is not None:
         coordinate = parameter[0]
@@ -147,6 +149,8 @@ def _method(req: Requirement, row: dict[str, str], instrument: dict[str, str]) -
             return "Измерить точки поверхности на КИМ и определить отклонение от плоскостности."
         if parameter == "диаметр":
             return "Построить цилиндр по точкам отверстия на КИМ и определить его диаметр."
+        if parameter in _STEP_DIAMETERS:
+            return "Построить цилиндр по точкам стенки ступени на КИМ и определить его диаметр."
         if parameter.endswith((" оси", " центра")):
             return f"Определить на КИМ координату «{req.parameter}» относительно баз из A02."
         if parameter.startswith("радиус"):

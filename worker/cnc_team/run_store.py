@@ -21,6 +21,7 @@ class RunRecord(BaseModel):
     part_id: str
     revision: str
     mode: Mode
+    include_sketches: bool = False
     status: RunStatus
     created_at: datetime
     updated_at: datetime
@@ -41,6 +42,7 @@ class RunStore:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS jobs (
                     seq INTEGER PRIMARY KEY,
@@ -49,6 +51,7 @@ class RunStore:
                     part_id TEXT NOT NULL,
                     revision TEXT NOT NULL,
                     mode TEXT NOT NULL CHECK (mode IN ('live', 'fixture')),
+                    include_sketches INTEGER NOT NULL DEFAULT 0 CHECK (include_sketches IN (0, 1)),
                     status TEXT NOT NULL CHECK (status IN
                         ('queued', 'running', 'completed', 'blocked', 'needs_engineer', 'failed')),
                     created_at TEXT NOT NULL,
@@ -59,6 +62,8 @@ class RunStore:
                     request_hash TEXT NOT NULL
                 )
             """)
+            if "include_sketches" not in {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}:
+                conn.execute("ALTER TABLE jobs ADD COLUMN include_sketches INTEGER NOT NULL DEFAULT 0")
             conn.execute("CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(status, seq)")
 
     @contextmanager
@@ -102,9 +107,15 @@ class RunStore:
             return [self._record(row) for row in rows]
 
     def enqueue(self, *, part_id: str, revision: str, mode: Mode, payload: bytes,
-                parent: RunRecord | None = None, key: str | None = None) -> RunRecord:
+                parent: RunRecord | None = None, key: str | None = None,
+                include_sketches: bool = False) -> RunRecord:
         parent_id = str(parent.run_id) if parent else None
-        meta = json.dumps([part_id, revision, mode, parent_id], ensure_ascii=False).encode()
+        if parent is not None:
+            include_sketches = parent.include_sketches
+        identity = [part_id, revision, mode, parent_id]
+        if include_sketches:
+            identity.append(True)
+        meta = json.dumps(identity, ensure_ascii=False).encode()
         digest = sha256(meta + b"\0" + payload).hexdigest()
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -120,10 +131,11 @@ class RunStore:
             (folder / ("change.csv" if parent else "bundle.zip")).write_bytes(payload)
             now = _now()
             row = conn.execute("""
-                INSERT INTO jobs (run_id, parent_run_id, part_id, revision, mode, status,
+                INSERT INTO jobs (run_id, parent_run_id, part_id, revision, mode, include_sketches, status,
                                   created_at, updated_at, request_key, request_hash)
-                VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?) RETURNING *
-            """, (str(run_id), parent_id, part_id, revision, mode, now, now, key, digest)).fetchone()
+                VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?) RETURNING *
+            """, (str(run_id), parent_id, part_id, revision, mode, include_sketches,
+                  now, now, key, digest)).fetchone()
             return self._record(row)
 
     def claim(self) -> RunRecord | None:

@@ -61,12 +61,17 @@ def run(request: ExportInput, *, files: RunFiles) -> ExportOutput:
         target.write_bytes(files.read(file_id))
         source_links[file_id] = target.relative_to(files.output_dir).as_posix()
 
+    sketches, sketch_issues = (), ()
+    if files.sketch_operations != ():
+        from ._sketches import write_sketches
+        sketches, sketch_issues = write_sketches(request, files, names, forms)
+
     try:
         documents = write_cards(request, forms, files.output_dir,
-                                operation_names=names, workstation_names=stations)
+                                operation_names=names, workstation_names=stations, sketches=sketches)
         documents.extend(write_summaries(request, forecast_form, files.output_dir, source_links=source_links))
     except (BadZipFile, PackageNotFoundError, KeyError) as exc:
         raise ValueError("Не удалось прочитать структуру DOCX в формах A07_01 или A07_02.") from exc
-    package = ExportOutput(context=request.context, documents=tuple(documents))
+    package = ExportOutput(context=request.context, documents=(*documents, *sketches), sketch_issues=sketch_issues)
     validate_response(request, package, ExportOutput)
     return package
