@@ -5,10 +5,10 @@ export const DOCUMENT_TITLES: Record<DocumentKind, string> = {
   operation_card: 'Операционная карта',
   inspection_card: 'ОК-ТК · карта контроля',
   input_summary: 'Сводка по детали',
-  risk_summary: 'Сводка рисков',
+  risk_summary: 'Прогноз отказов станков на 24 часа',
   questions: 'Вопросы технологу',
   sketch: 'Карта эскизов',
-  vibration_summary: 'Показатели осциллограмм',
+  vibration_summary: 'Измерения из файлов .dat',
 };
 
 export const DOCUMENT_SHORT: Record<DocumentKind, string> = {

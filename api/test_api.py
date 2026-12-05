@@ -37,6 +37,7 @@ class APIContractTests(unittest.TestCase):
             conflict = client.post(PREFIX, data={**fields, "include_sketches": "true"}, files=files, headers=headers)
             self.assertEqual(409, conflict.status_code)
             self.assertEqual(409, client.get(link + "/result").status_code)
+            self.assertEqual(409, client.get(link + "/documents.zip").status_code)
             bad = client.post(PREFIX, data=fields, files={"bundle": ("file.txt", b"no zip")})
             self.assertEqual(422, bad.status_code)
 
@@ -51,6 +52,7 @@ class APIContractTests(unittest.TestCase):
             self.assertTrue(process_next(RunStore(Path(tmp)), FIXTURE))
             status = client.get(response.headers["location"]).json()
             self.assertEqual(("failed", "INVALID_DATA"), (status["status"], status["error_code"]))
+            self.assertEqual(404, client.get(response.headers["location"] + "/documents.zip").status_code)
             self.assertFalse(any(Path(tmp).rglob("escaped.txt")))
 
     @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA"), "Нужен ZIP NP-04 из комплекта участника")
@@ -83,6 +85,14 @@ class APIContractTests(unittest.TestCase):
             self.assertEqual([], summary["operation_numbers"])
             response = client.get(base + "/artifacts/" + summary["artifact_id"])
             self.assertEqual(200, response.status_code)
+            archive = client.get(base + "/documents.zip")
+            self.assertEqual("application/zip", archive.headers["content-type"])
+            self.assertIn("attachment", archive.headers["content-disposition"])
+            self.assertEqual(archive.content, client.get(base + "/documents.zip").content)
+            with ZipFile(BytesIO(archive.content)) as documents:
+                self.assertCountEqual(documents.namelist(), [item["artifact_id"] for item in result["documents"]])
+                for name in documents.namelist():
+                    self.assertEqual(documents.read(name), client.get(base + "/artifacts/" + name).content)
             _, channel = list(csv.reader(StringIO(response.content.decode("utf-8-sig"))))
             self.assertEqual(["A", "2", "-1", "1", "0", "1", "1", "-2"], channel[2:])
 

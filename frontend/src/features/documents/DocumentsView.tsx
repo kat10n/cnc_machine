@@ -3,6 +3,7 @@ import type { DocumentRef, Issue } from '../../api/types';
 import { documentTitle, DOCUMENT_SHORT, sharedDocument } from '../../lib/documents';
 import { IconDownload } from '../../components/Icons';
 import { EmptyState } from '../../components/States';
+import { DownloadAll } from './DownloadAll';
 
 /**
  * Документы запуска. Ссылки относительные и строятся по run_id + artifact_id,
@@ -40,6 +41,7 @@ export function DocumentsView({
           <span className="small muted">
             {documents.length} документов · {operationsCount} операций
           </span>
+          <DownloadAll runId={runId} />
         </div>
         <div className="card__body">
           {sketchIssues?.map(issue => (
@@ -65,9 +67,9 @@ export function DocumentsView({
                     </span>
                     <span className="doc__body">
                       <span className="doc__title">{documentTitle(doc.kind, doc.section)}</span>
-                      <span className="doc__meta">
-                        <span className="mono">{doc.artifact_id}</span>
-                      </span>
+                      {doc.kind === 'vibration_summary' && (
+                        <span className="doc__meta">Напряжение по каналам, пик-фактор и эксцесс · CSV</span>
+                      )}
                     </span>
                     <span className="btn btn--quiet">
                       <IconDownload size={14} /> Скачать
@@ -99,7 +101,6 @@ export function DocumentsView({
                       <span className="doc__title">{documentTitle(doc.kind, doc.section)}</span>
                       <span className="doc__meta">
                         <span>оп. {doc.operation_numbers.join(', ')}</span>
-                        <span className="mono">{doc.artifact_id}</span>
                       </span>
                     </span>
                     <span className="btn btn--quiet">

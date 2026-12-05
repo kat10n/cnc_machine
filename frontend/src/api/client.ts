@@ -220,6 +220,10 @@ export function artifactUrl(runId: string, artifactId: string): string {
   return `${API_PREFIX}/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}`;
 }
 
+export function documentsArchiveUrl(runId: string): string {
+  return `${API_PREFIX}/${encodeURIComponent(runId)}/documents.zip`;
+}
+
 export function sourceUrl(runId: string, fileId: string): string {
   return `${API_PREFIX}/${encodeURIComponent(runId)}/sources/${encodeURIComponent(fileId)}`;
 }

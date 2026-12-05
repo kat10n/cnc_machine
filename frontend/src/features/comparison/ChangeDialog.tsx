@@ -128,10 +128,7 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
           </button>
         </div>
 
-        <p className="small muted">
-          {fileError ??
-            'Загрузите выданный CSV. Значение yes снимает предыдущее исключение станка.'}
-        </p>
+        {fileError && <p className="field__error">{fileError}</p>}
 
         {error ? <StateBlock tone="danger" title="Пересчёт не запущен" code={error.code} text={error.text} /> : null}
 

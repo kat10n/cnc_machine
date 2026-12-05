@@ -8,7 +8,7 @@ import {
 } from '../../api/client';
 import type { RunMode, RunRecord } from '../../api/types';
 import { fileSize } from '../../lib/format';
-import { IconAlert, IconUpload } from '../../components/Icons';
+import { IconUpload } from '../../components/Icons';
 import { StateBlock } from '../../components/States';
 
 const PART_PATTERN = /^[\w-]+$/;
@@ -51,7 +51,7 @@ export function Landing({ onCreated }: Props) {
 
   const fileError = useMemo(() => {
     if (!bundle) return null;
-    if (!bundle.name.toLowerCase().endsWith('.zip')) return 'Нужен архив ZIP с комплектом участника.';
+    if (!bundle.name.toLowerCase().endsWith('.zip')) return 'Нужен архив Комплект детали.';
     if (bundle.size > MAX_BUNDLE_BYTES) {
       return `Архив больше ${fileSize(MAX_BUNDLE_BYTES)}. Уменьшите комплект.`;
     }
@@ -127,12 +127,12 @@ export function Landing({ onCreated }: Props) {
           </span>
           <div className="dropzone__body">
             <span className="dropzone__title">
-              {bundle ? bundle.name : 'ZIP с комплектом участника'}
+              {bundle ? bundle.name : 'Комплект детали'}
             </span>
             <span className="dropzone__meta">
               {bundle
-                ? `${fileSize(bundle.size)} · нажмите, чтобы заменить`
-                : `Перетащите файл или выберите · до ${fileSize(MAX_BUNDLE_BYTES)}`}
+                ? `${fileSize(bundle.size)}`
+                : `ZIP до ${fileSize(MAX_BUNDLE_BYTES)}`}
             </span>
           </div>
           <input
@@ -141,7 +141,8 @@ export function Landing({ onCreated }: Props) {
             accept=".zip,application/zip"
             className="sr-only"
             id="bundle-file"
-            aria-describedby="bundle-hint"
+            aria-label="Комплект детали в формате ZIP"
+            aria-describedby={fileError ? "bundle-hint" : undefined}
             onChange={(event) => acceptFile(event.target.files?.item(0) ?? null)}
           />
           <button
@@ -152,9 +153,7 @@ export function Landing({ onCreated }: Props) {
             Выбрать
           </button>
         </div>
-        <span id="bundle-hint" className="field__hint">
-          {fileError ? <span className="field__error">{fileError}</span> : 'Осциллограммы DiSco (.dat) можно добавить в папку «Вибрации» рядом с «00_Общие_материалы» внутри ZIP.'}
-        </span>
+        {fileError && <span id="bundle-hint" className="field__error">{fileError}</span>}
 
         <div className="form-row">
           <div className="field">
@@ -170,15 +169,13 @@ export function Landing({ onCreated }: Props) {
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(partError)}
-              aria-describedby="part-id-hint"
+              aria-describedby={partError ? "part-id-hint" : undefined}
               onChange={(event) => {
                 setPartId(event.target.value.trim());
                 resetKey();
               }}
             />
-            <span id="part-id-hint" className="field__hint">
-              {partError ?? 'Как в задании: обозначение из комплекта.'}
-            </span>
+            {partError && <span id="part-id-hint" className="field__error">{partError}</span>}
           </div>
 
           <div className="field">
@@ -194,15 +191,13 @@ export function Landing({ onCreated }: Props) {
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(revisionError)}
-              aria-describedby="revision-hint"
+              aria-describedby={revisionError ? "revision-hint" : undefined}
               onChange={(event) => {
                 setRevision(event.target.value);
                 resetKey();
               }}
             />
-            <span id="revision-hint" className="field__hint">
-              {revisionError ?? 'Метка команды для этой версии расчёта.'}
-            </span>
+            {revisionError && <span id="revision-hint" className="field__error">{revisionError}</span>}
           </div>
         </div>
 
@@ -232,11 +227,7 @@ export function Landing({ onCreated }: Props) {
               Учебный
             </button>
           </div>
-          <span className="field__hint">
-            {mode === 'live'
-              ? 'Живой прогон по текущей выдаче комплекта.'
-              : 'Репетиция на учебном примере NP-04. Работает, если на сервере включён CNC_ALLOW_FIXTURES.'}
-          </span>
+          {mode === 'fixture' && <span>Учебный пример NP-04</span>}
         </div>
 
         {error ? (
@@ -247,21 +238,13 @@ export function Landing({ onCreated }: Props) {
           <button className="btn btn--primary btn--lg" type="submit" disabled={!canSubmit || submitting}>
             {submitting ? 'Запускаем…' : 'Рассчитать маршрут'}
           </button>
-          <span className="small muted">
-            {canSubmit ? 'Расчёт выполняется на сервере.' : 'Заполните архив, деталь и ревизию.'}
-          </span>
+
         </div>
 
         {submitting ? (
           <div className="progress-line" role="presentation" aria-hidden="true" />
         ) : null}
 
-        {error?.code === 'NETWORK' ? (
-          <p className="small muted">
-            <IconAlert size={13} /> Проверьте, что API доступен, и повторите отправку — она уже
-            подготовлена с тем же ключом.
-          </p>
-        ) : null}
       </form>
     </div>
   );

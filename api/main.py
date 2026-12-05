@@ -1,5 +1,6 @@
 """HTTP-контракт над очередью, снимками и результатами расчёта."""
 from contextlib import asynccontextmanager
+from io import BytesIO
 import json
 import mimetypes
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
+from zipfile import ZipFile, ZipInfo
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
@@ -265,18 +267,42 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                           before_status=parent.status, after_status=job.status, issues=summary["issues"],
                           availability_changes=read_availability((out.parent / "change.csv").read_bytes()))
 
-    @app.get(prefix + "/{run_id}/artifacts/{artifact_id}", response_class=FileResponse)
-    def artifact(run_id: UUID, artifact_id: str, request: Request):
+    def published_documents(run_id: UUID, request: Request):
         store = request.app.state.store
         job = _job(store, run_id)
         folder = _result_dir(store, job)
         if job.status != "completed":
             _fail(404, "ARTIFACT_NOT_FOUND", "У запуска нет опубликованного комплекта карт.")
         _, index = read_package(folder)
-        file = (folder / artifact_id).resolve()
-        if (file.parent != folder.resolve() or not file.is_file()
-                or not any(doc.artifact_id == artifact_id for doc in index.documents)):
+        return job, folder, [doc.artifact_id for doc in index.documents]
+
+    def document_path(folder: Path, name: str) -> Path:
+        file = (folder / name).resolve()
+        if file.parent != folder.resolve() or file.name != name or "\\" in name or not file.is_file():
+            _fail(404, "ARTIFACT_NOT_FOUND", "Файл опубликованного документа недоступен.")
+        return file
+
+    @app.get(prefix + "/{run_id}/documents.zip", response_class=Response,
+             responses={200: {"content": {"application/zip": {}}}})
+    def documents_archive(run_id: UUID, request: Request):
+        job, folder, names = published_documents(run_id, request)
+        if not names:
+            _fail(404, "ARTIFACT_NOT_FOUND", "У запуска нет опубликованных документов.")
+        output = BytesIO()
+        with ZipFile(output, "w") as archive:
+            for name in sorted(names):
+                # A fixed ZIP timestamp keeps repeated downloads byte-identical.
+                archive.writestr(ZipInfo(name), document_path(folder, name).read_bytes())
+        filename = quote(f"{job.part_id}-{run_id}.zip", safe="")
+        return Response(output.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+
+    @app.get(prefix + "/{run_id}/artifacts/{artifact_id}", response_class=FileResponse)
+    def artifact(run_id: UUID, artifact_id: str, request: Request):
+        _, folder, names = published_documents(run_id, request)
+        if artifact_id not in names:
             _fail(404, "ARTIFACT_NOT_FOUND", "Документ не найден в описи запуска.")
+        file = document_path(folder, artifact_id)
         return FileResponse(file, filename=file.name)
 
     @app.get(prefix + "/{run_id}/sources/{file_id}")

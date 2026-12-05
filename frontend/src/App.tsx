@@ -117,7 +117,7 @@ function Workspace() {
           </span>
           {run && <span className="mast-project">{run.part_id}</span>}
           <div className="mast-actions">
-            <button className="mast-history" onClick={() => setHistory(true)}>
+            <button className="mast-history" aria-label="История" onClick={() => setHistory(true)}>
               <IconHistory size={17} />
               История
             </button>
@@ -153,21 +153,15 @@ function Workspace() {
         {run && (
           <>
             <div className="project-heading">
-              <div>
-                <p className="overline">Рабочее место технолога</p>
-                <h1>
-                  {run.part_id}
-                  <span className="heading-slash">/</span>
-                  <span>
-                    {run.parent_run_id && screen.view === 'comparison'
-                      ? 'Пересчёт маршрута'
-                      : 'Технологический процесс'}
-                  </span>
-                </h1>
-              </div>
+              <h1>
+                {run.parent_run_id && screen.view === 'comparison'
+                  ? 'Пересчёт маршрута'
+                  : 'Технологический процесс'}
+              </h1>
               <div className="project-version">
                 <b>
-                  {run.mode === 'fixture' ? 'Учебный расчёт · ' : ''}
+                  <span className="compact-part">{run.part_id} · </span>
+                  {run.mode === 'fixture' ? 'Учебный расчёт · ' : 'Версия · '}
                   {run.revision}
                 </b>
                 <span>{dateTimeMsk(run.created_at)}</span>
@@ -188,7 +182,7 @@ function Workspace() {
             </nav>
             {waiting && (
               <p role="status" className="work-notice">
-                {statusLabel(run.status)} · Страница обновится автоматически.
+                {statusLabel(run.status)}…
               </p>
             )}
             {stopped && (
@@ -202,27 +196,42 @@ function Workspace() {
                 </div>
               </div>
             )}
-            <div className="bench-layout">
+            <div className="bench-layout" data-view={screen.view}>
               <aside className="project-side">
+                {screen.view === 'route' && result && !waiting && (
+                  <div className="model-card">
+                    <PartViewer
+                      key={run.run_id}
+                      runId={run.run_id}
+                      summary={summary?.artifact_id}
+                      elements={selected?.operation.feature_ids ?? []}
+                    />
+                    {result.job && (
+                      <dl className="part-facts">
+                        <div><dt>Материал</dt><dd>{result.job.material}</dd></div>
+                        <div><dt>Партия</dt><dd>{result.job.lot_size} шт.</dd></div>
+                      </dl>
+                    )}
+                  </div>
+                )}
                 <section className="file-box">
                   <header className="block-head">
                     <h2>Файлы проекта</h2>
-                    <IconLayers size={17} />
                   </header>
                   <div className="file-line">
                     <IconDoc size={23} />
                     <div>
                       <strong>Комплект {run.part_id}</strong>
-                      <small>Исходные данные · ZIP</small>
                     </div>
+                    <span className="file-format">ZIP</span>
                   </div>
                   {run.parent_run_id && (
                     <a className="file-line" href={sourceUrl(run.run_id, 'A10_03')}>
                       <IconDoc size={23} />
                       <div>
                         <strong>Изменение условий</strong>
-                        <small>Активный файл · CSV</small>
                       </div>
+                      <span className="file-format">CSV</span>
                     </a>
                   )}
                   <button
@@ -234,26 +243,6 @@ function Workspace() {
                     Загрузить CSV изменений
                   </button>
                 </section>
-                {screen.view === 'route' && result && !waiting && (
-                  <PartViewer
-                    key={run.run_id}
-                    runId={run.run_id}
-                    summary={summary?.artifact_id}
-                    elements={selected?.operation.feature_ids ?? []}
-                  />
-                )}
-                {screen.view === 'route' && result?.job && (
-                  <dl className="part-facts">
-                    <div>
-                      <dt>Материал</dt>
-                      <dd>{result.job.material}</dd>
-                    </div>
-                    <div>
-                      <dt>Партия</dt>
-                      <dd>{result.job.lot_size} шт.</dd>
-                    </div>
-                  </dl>
-                )}
               </aside>
               <div className="bench-content">
                 {screen.view === 'route' && result && (
