@@ -170,13 +170,15 @@ export function Landing({ onCreated }: Props) {
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(partError)}
-              aria-describedby={partError ? 'part-id-error' : undefined}
+              aria-describedby="part-id-hint"
               onChange={(event) => {
                 setPartId(event.target.value.trim());
                 resetKey();
               }}
             />
-            {partError && <span id="part-id-error" className="field__error">{partError}</span>}
+            <span id="part-id-hint" className="field__hint">
+              {partError ?? 'Как в задании: обозначение из комплекта.'}
+            </span>
           </div>
 
           <div className="field">
@@ -192,13 +194,15 @@ export function Landing({ onCreated }: Props) {
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(revisionError)}
-              aria-describedby={revisionError ? 'revision-error' : undefined}
+              aria-describedby="revision-hint"
               onChange={(event) => {
                 setRevision(event.target.value);
                 resetKey();
               }}
             />
-            {revisionError && <span id="revision-error" className="field__error">{revisionError}</span>}
+            <span id="revision-hint" className="field__hint">
+              {revisionError ?? 'Метка команды для этой версии расчёта.'}
+            </span>
           </div>
         </div>
 

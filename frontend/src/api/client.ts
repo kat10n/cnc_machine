@@ -13,7 +13,6 @@ import type {
   RunMode,
   RunRecord,
   RunResult,
-  RulesOutput,
 } from './types';
 
 export const MAX_BUNDLE_BYTES = 32 * 1024 * 1024; // 32 МиБ
@@ -207,22 +206,6 @@ export const api = {
       `${API_PREFIX}/${encodeURIComponent(runId)}/recalculations`,
       { method: 'POST', body: form, headers: { 'Idempotency-Key': input.idempotencyKey } },
       { signal: input.signal },
-    );
-  },
-
-  askRuleQuestion(
-    runId: string,
-    question: string,
-    signal?: AbortSignal,
-  ): Promise<RulesOutput> {
-    return request(
-      `${API_PREFIX}/${encodeURIComponent(runId)}/rule-questions`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, method: 'search' }),
-      },
-      { signal },
     );
   },
 

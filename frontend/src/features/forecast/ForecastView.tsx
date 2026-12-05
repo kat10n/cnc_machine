@@ -34,9 +34,9 @@ export function ForecastView({
       <div className="card">
         <div className="card__head">
           <div>
-            <div className="eyebrow">{isFixture(mode) ? 'Учебный прогноз' : 'Прогноз'}</div>
+            <div className="eyebrow">{isFixture(mode) ? 'Учебный прогноз' : 'Прогноз агента 6'}</div>
             <h2 className="card__title" style={{ marginTop: 4 }}>
-              Индекс риска на 24 часа
+              Риск отказа на {forecast.horizon_hours} ч
             </h2>
           </div>
           <span className="spacer" />

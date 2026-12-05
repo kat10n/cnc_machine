@@ -8,12 +8,21 @@ import { statusLabel } from '../../components/StatusBadge';
 interface Props {
   result: RunResult;
   selected: OperationView | null;
-  names: Map<string, string>;
+  names: Map<string, string> | null;
+  machines: Map<string, boolean> | null;
   onSelect: (v: OperationView) => void;
   onDetail: () => void;
   onDocuments: () => void;
 }
-export function RouteBoard({ result, selected, names, onSelect, onDetail, onDocuments }: Props) {
+export function RouteBoard({
+  result,
+  selected,
+  names,
+  machines,
+  onSelect,
+  onDetail,
+  onDocuments,
+}: Props) {
   const track = useRef<HTMLDivElement>(null);
   const ops = result.operations;
   const index = selected ? ops.indexOf(selected) : -1;
@@ -28,7 +37,7 @@ export function RouteBoard({ result, selected, names, onSelect, onDetail, onDocu
     }
   }, [index]);
   const name = (v: OperationView) =>
-    names.get(v.operation.operation_code) ||
+    names?.get(v.operation.operation_code) ||
     v.transitions[0]?.description.split('. ')[0] ||
     v.operation.operation_code;
   const route = result.documents.find((d) => d.kind === 'route_card');
@@ -36,7 +45,11 @@ export function RouteBoard({ result, selected, names, onSelect, onDetail, onDocu
     (d) => d.kind === 'operation_card' && d.operation_numbers.includes(selected.operation.number),
   );
   const inspection = selected?.documents.find((d) => d.kind === 'inspection_card');
-  const count = new Set(ops.map((v) => v.operation.workstation_id)).size;
+  const stations = [...new Set(ops.map(({ operation }) => operation.workstation_id))];
+  const machineCount =
+    machines && stations.length && stations.every((id) => machines.has(id))
+      ? stations.filter((id) => machines.get(id)).length
+      : null;
   const times = ops.map(({ operation }) => operation.piece_min);
   const pieceTime =
     result.run.status === 'completed' &&
@@ -47,17 +60,17 @@ export function RouteBoard({ result, selected, names, onSelect, onDetail, onDocu
   return (
     <div className="route-board">
       <section className="readouts" aria-label="Сводка маршрута">
-        <div title="Сумма штучного времени операций. Подготовка партии и ожидания в эту величину не входят.">
-          <span>Штучное время по маршруту</span>
+        <div title="Время всех операций на одну деталь без подготовки партии и ожидания.">
+          <span>Время по маршруту</span>
           <strong>
             {pieceTime === null
               ? '—'
               : pieceTime.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' мин'}
           </strong>
         </div>
-        <div>
-          <span>Рабочие места</span>
-          <strong>{count}</strong>
+        <div title="Количество разных станков, назначенных на операции маршрута">
+          <span>Станки</span>
+          <strong>{machineCount ?? '—'}</strong>
         </div>
         <div>
           <span>Статус</span>

@@ -14,9 +14,8 @@ React 19 + TypeScript + Vite. Статика собирается в образ 
 | Документы | Все виды из описи агента 5: МК на деталь, ОК и ОК-ТК по операциям |
 | Сравнение | Было/стало по `op_uid`, смена станка отдельно, изменение доступности, состояния `blocked`, `needs_engineer`, `failed` |
 | История | Пагинация `limit/offset`, переход на UUID, признак дочернего запуска |
-| Правила | Вторичный поиск по правилам агента 1 (`search` работает без внешних моделей) |
 
-Состояние экрана живёт в URL: `/?run=<uuid>&view=route|forecast|documents|comparison|rules&op=<op_uid>`.
+Состояние экрана живёт в URL: `/?run=<uuid>&view=route|forecast|documents|comparison&op=<op_uid>`.
 Данные всегда перечитываются с API, поэтому ссылку можно открыть после перезапуска контейнеров.
 
 ## Разработка
@@ -70,7 +69,7 @@ docker compose up --build -d
 open http://127.0.0.1:8000/
 ```
 
-Для репетиции включите `CNC_ALLOW_FIXTURES=1` в корневом `.env` перед запуском Compose. Загрузите ZIP NP-04 и выберите «Учебный». В режиме полного расчёта прогноз строит агент 6. Поиск `search` использует проверенные пункты A04 локально.
+Для репетиции включите `CNC_ALLOW_FIXTURES=1` в корневом `.env` перед запуском Compose. Загрузите ZIP NP-04 и выберите «Учебный». На этой базе реальный прогноз подключается отдельно из ветки агента 6.
 
 ## Ограничения первого релиза
 
@@ -86,7 +85,7 @@ frontend/
     api/        client.ts (ошибки, идемпотентность, отмена), types.ts
     hooks/      useRunData.ts (один цикл опроса, отбрасывание устаревших ответов)
     lib/        format.ts (пределы, МСК, длительность), url.ts, documents.ts
-    features/   new-run, route, model, forecast, documents, comparison, history, rules
+    features/   new-run, route, model, forecast, documents, comparison, history
     components/ иконки, статусы, уведомления, ссылки на источники
     styles/     tokens.css, app.css, workplace.css
 ```
