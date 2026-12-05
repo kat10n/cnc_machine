@@ -7,7 +7,6 @@ Unicode true
 
 !define APP "ЧПУ.Технолог"
 !define EXE "CNC Assistant.exe"
-!define LOCAL_URL "http://127.0.0.1:8000/"
 !define CLIENT_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CncAssistantClient"
 !define OLD_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CncAssistantLocal"
 !define PS "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
@@ -16,6 +15,7 @@ Name "${APP}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$PROGRAMFILES64\CNC Assistant Client"
 RequestExecutionLevel admin
+ManifestDPIAware true
 SetCompressor zlib
 ShowInstDetails show
 BrandingText "ЧПУ.Технолог"
@@ -23,18 +23,21 @@ BrandingText "ЧПУ.Технолог"
 Var Mode
 Var RemoteRadio
 Var LocalRadio
-Var AddressBox
 Var Address
+Var DesktopBox
+Var StartBox
+Var DesktopShortcut
+Var StartShortcut
 Var PreviousFolder
 Var PreviousMode
 Var ClientStaged
 
 !define MUI_ABORTWARNING
 Page custom ChooseMode SaveMode
-Page custom ReadAddress SaveAddress
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Выберите папку программы. В режиме «На этом компьютере» службы расчёта хранятся отдельно в Program Files."
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE VerifyDirectory
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom ChooseShortcuts SaveShortcuts
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -56,12 +59,35 @@ Function .onInit
 
   StrCpy $Mode "remote"
   StrCpy $Address ""
+  StrCpy $DesktopShortcut ${BST_UNCHECKED}
+  StrCpy $StartShortcut ${BST_CHECKED}
+  ${If} $PreviousFolder != ""
+    IfFileExists "$DESKTOP\${APP}.lnk" 0 +2
+    StrCpy $DesktopShortcut ${BST_CHECKED}
+    IfFileExists "$SMPROGRAMS\CNC Assistant\${APP}.lnk" +2 0
+    StrCpy $StartShortcut ${BST_UNCHECKED}
+  ${EndIf}
   ${GetParameters} $0
   ${GetOptions} $0 "/MODE=" $1
   ${If} $1 == "local"
     StrCpy $Mode "local"
   ${EndIf}
   ${GetOptions} $0 "/SERVER=" $Address
+  ${GetOptions} $0 "/SHORTCUTS=" $1
+  ${If} $1 == "none"
+  ${OrIf} $1 == "desktop"
+    StrCpy $StartShortcut ${BST_UNCHECKED}
+  ${ElseIf} $1 == "both"
+  ${OrIf} $1 == "start"
+    StrCpy $StartShortcut ${BST_CHECKED}
+  ${EndIf}
+  ${If} $1 == "none"
+  ${OrIf} $1 == "start"
+    StrCpy $DesktopShortcut ${BST_UNCHECKED}
+  ${ElseIf} $1 == "both"
+  ${OrIf} $1 == "desktop"
+    StrCpy $DesktopShortcut ${BST_CHECKED}
+  ${EndIf}
 FunctionEnd
 
 Function ChooseMode
@@ -93,28 +119,22 @@ Function SaveMode
   ${EndIf}
 FunctionEnd
 
-Function ReadAddress
-  ${If} $Mode == "local"
-    Abort
-  ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Адрес сервера" "Приложение откроет рабочее место с этого узла."
+Function ChooseShortcuts
+  !insertmacro MUI_HEADER_TEXT "Ярлыки приложения" "Выберите, откуда удобно запускать ЧПУ.Технолог."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 5u 100% 18u "Введите адрес узла, например http://192.168.1.20:8000/."
-  Pop $0
-  ${NSD_CreateText} 0 28u 100% 14u "$Address"
-  Pop $AddressBox
-  ${NSD_SetFocus} $AddressBox
+  ${NSD_CreateCheckbox} 0 9u 100% 14u "На рабочем столе"
+  Pop $DesktopBox
+  ${NSD_SetState} $DesktopBox $DesktopShortcut
+  ${NSD_CreateCheckbox} 0 31u 100% 14u "В меню «Пуск»"
+  Pop $StartBox
+  ${NSD_SetState} $StartBox $StartShortcut
   nsDialogs::Show
 FunctionEnd
 
-Function SaveAddress
-  ${NSD_GetText} $AddressBox $Address
-  Call ValidateAddress
-  ${If} $0 != 0
-    MessageBox MB_ICONEXCLAMATION "Введите полный адрес узла с http:// или https://."
-    Abort
-  ${EndIf}
+Function SaveShortcuts
+  ${NSD_GetState} $DesktopBox $DesktopShortcut
+  ${NSD_GetState} $StartBox $StartShortcut
 FunctionEnd
 
 Function StageClient
@@ -175,14 +195,15 @@ Section
   Call VerifyDirectory
   Call StageClient
   ${If} $Mode == "remote"
-    Call ValidateAddress
-    ${If} $0 != 0
-      MessageBox MB_ICONSTOP "Не указан корректный адрес сервера." /SD IDOK
-      SetErrorLevel 1
-      Abort
+    ${If} $Address != ""
+      Call ValidateAddress
+      ${If} $0 != 0
+        MessageBox MB_ICONSTOP "Не указан корректный адрес сервера." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
     ${EndIf}
   ${Else}
-    StrCpy $Address "${LOCAL_URL}"
     DetailPrint "Установка локального узла..."
     SetOutPath "$PLUGINSDIR\payload"
     File /r "${NATIVE_PAYLOAD}\*"
@@ -210,7 +231,7 @@ Section
     SetErrorLevel 1
     Abort
   ${EndIf}
-  FileWriteUTF16LE /BOM $0 "$Address"
+  FileWriteUTF16LE /BOM $0 "$Mode$\r$\n$Address"
   FileClose $0
 
   ${If} $Mode == "remote"
@@ -225,8 +246,17 @@ Section
     ${EndIf}
   ${EndIf}
 
-  CreateDirectory "$SMPROGRAMS\CNC Assistant"
-  CreateShortCut "$SMPROGRAMS\CNC Assistant\${APP}.lnk" "$INSTDIR\${EXE}"
+  ${If} $DesktopShortcut == ${BST_CHECKED}
+    CreateShortCut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}"
+  ${Else}
+    Delete "$DESKTOP\${APP}.lnk"
+  ${EndIf}
+  ${If} $StartShortcut == ${BST_CHECKED}
+    CreateDirectory "$SMPROGRAMS\CNC Assistant"
+    CreateShortCut "$SMPROGRAMS\CNC Assistant\${APP}.lnk" "$INSTDIR\${EXE}"
+  ${Else}
+    Delete "$SMPROGRAMS\CNC Assistant\${APP}.lnk"
+  ${EndIf}
   Delete "$SMPROGRAMS\CNC Assistant\Сервер.url"
   Delete "$SMPROGRAMS\CNC Assistant\Этот компьютер.url"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -234,7 +264,7 @@ Section
   WriteRegStr HKLM "${CLIENT_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKLM "${CLIENT_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${CLIENT_KEY}" "NodeMode" "$Mode"
-  DetailPrint "Приложение установлено. Откройте «${APP}» в меню «Пуск»."
+  DetailPrint "Приложение установлено в $INSTDIR."
 SectionEnd
 
 Section "Uninstall"
@@ -258,8 +288,10 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   Delete "$SMPROGRAMS\CNC Assistant\${APP}.lnk"
+  Delete "$DESKTOP\${APP}.lnk"
   RMDir "$SMPROGRAMS\CNC Assistant"
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\${EXE}.config"
   Delete "$INSTDIR\Microsoft.Web.WebView2.Core.dll"
   Delete "$INSTDIR\Microsoft.Web.WebView2.WinForms.dll"
   Delete "$INSTDIR\WebView2Loader.dll"

@@ -56,16 +56,18 @@ def build_client(payload: Path, cache: Path) -> None:
     subprocess.run(
         [
             str(compiler), "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+            f"/win32manifest:{HERE / 'Client.manifest'}",
             f"/out:{executable}", *[f"/reference:{payload / library}" for library in libraries],
             "/reference:System.Net.Http.dll", "/reference:System.Web.Extensions.dll",
-            str(HERE / "Client.cs"),
+            "/reference:System.ServiceProcess.dll", str(HERE / "Client.cs"), str(HERE / "Connection.cs"),
         ],
         check=True,
     )
+    shutil.copy2(HERE / "Client.config", payload / (executable.name + ".config"))
     subprocess.run([executable, "--validate-address", "http://127.0.0.1:8000/"], check=True)
 
 
-def make_payload(payload: Path, cache: Path) -> None:
+def make_payload(payload: Path, cache: Path, web: Path) -> None:
     runtime = payload / "python"
     archive = fetch(
         f"https://www.python.org/ftp/python/{PYTHON_VERSION}/{PYTHON_ARCHIVE}",
@@ -79,7 +81,8 @@ def make_payload(payload: Path, cache: Path) -> None:
     )
 
     project = tomllib.loads((ROOT / "worker" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    dependencies = project["dependencies"] + project["optional-dependencies"]["geometry"]
+    extras = project["optional-dependencies"]
+    dependencies = project["dependencies"] + extras["sketch"] + extras["telemetry"]
     subprocess.run(
         [
             sys.executable, "-m", "pip", "--disable-pip-version-check", "install",
@@ -95,7 +98,7 @@ def make_payload(payload: Path, cache: Path) -> None:
     shutil.copytree(ROOT / "api", app / "api", ignore=ignored)
     shutil.copytree(ROOT / "worker" / "cnc_team", app / "cnc_team", ignore=ignored)
     shutil.copytree(ROOT / "worker" / "examples" / "np04-route", app / "fixture")
-    shutil.copytree(ROOT / "frontend" / "dist", app / "static")
+    shutil.copytree(web, app / "static")
     winsw = fetch(WINSW_RELEASE + "WinSW.NET461.exe", cache / "WinSW.NET461.exe", WINSW_SHA256)
     for service in ("cnc-api", "cnc-pipeline"):
         shutil.copy2(winsw, payload / (service + ".exe"))
@@ -122,7 +125,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--makensis", default="makensis.exe", help="Path to the NSIS compiler")
     parser.add_argument("--cache", type=Path, default=DIST / "cache", help="Build download cache")
-    parser.add_argument("--reuse-web-build", action="store_true", help="Use the current frontend/dist")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Build this installer on Windows x64.")
@@ -134,16 +136,18 @@ def main() -> None:
     output = DIST / "CNC-Assistant-Setup.exe"
     with tempfile.TemporaryDirectory(prefix="stage-", dir=DIST) as directory:
         stage = Path(directory)
-        if not args.reuse_web_build:
-            subprocess.run(["npm.cmd", "ci"], cwd=ROOT / "frontend", check=True)
-            subprocess.run(["npm.cmd", "run", "build"], cwd=ROOT / "frontend", check=True)
-        if not (ROOT / "frontend" / "dist" / "index.html").is_file():
-            parser.error("Build the frontend before using --reuse-web-build.")
+        web = stage / "web"
+        subprocess.run(["npm.cmd", "ci"], cwd=ROOT / "frontend", check=True)
+        subprocess.run(
+            ["npm.cmd", "run", "build", "--", "--base=/workplace-assets/", "--outDir", str(web)],
+            cwd=ROOT / "frontend",
+            check=True,
+        )
         node = stage / "node"
         client = stage / "client"
         cache = args.cache.resolve()
         build_client(client, cache)
-        make_payload(node, cache)
+        make_payload(node, cache, web)
         subprocess.run(
             [
                 compiler, "/INPUTCHARSET", "UTF8", f"/DOUTPUT_FILE={stage / output.name}",

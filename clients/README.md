@@ -4,18 +4,20 @@
 
 ## Windows
 
-Запустите `CNC-Assistant-Setup.exe` и выберите режим установки. Затем выберите папку для программы. Оба режима устанавливают `CNC Assistant.exe` и добавляют его в меню «Пуск» под именем «ЧПУ.Технолог».
+Запустите `CNC-Assistant-Setup.exe` и выберите режим установки. Затем выберите папку для программы и отметьте ярлыки на рабочем столе или в меню «Пуск». Оба режима устанавливают `CNC Assistant.exe` в выбранную папку.
 
-- **Подключиться к серверу.** Введите адрес узла, например `http://192.168.1.20:8000/`. Приложение открывает рабочее место и историю этого сервера. Адрес можно изменить в самом приложении.
+- **Подключиться к серверу.** При первом запуске откроются настройки. Введите адрес узла, например `http://192.168.1.20:8000/`. Приложение открывает рабочее место и историю этого сервера.
 - **На этом компьютере.** Установщик размещает Python, API, воркер и WebUI в `%ProgramFiles%\CNC Assistant`. Службы `CncAssistantApi` и `CncAssistantPipeline` стартуют автоматически. Приложение подключается к `http://127.0.0.1:8000/`. Данные и журналы хранятся в `%ProgramData%\CNC Assistant`. При удалении узла история сохраняется.
 
-Требуется Windows x64 с .NET Framework 4.6.2 или новее и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Установщик запрашивает права администратора. Для удалённого подключения адрес узла должен быть доступен по локальной сети.
+Оба режима можно выбрать после установки в **Приложение → Настройки подключения**. При включённом флажке «Использовать локальные службы Windows» приложение проверяет API и воркер. При выключенном флажке оно подключается к указанному адресу. Недоступность узла или остановка службы показаны красным.
+
+Требуется Windows 10/11 x64 с .NET Framework 4.8 или новее и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Установщик запрашивает права администратора. Для удалённого подключения адрес узла должен быть доступен по локальной сети.
 
 Для автоматической установки из PowerShell с правами администратора передайте параметры через `Start-Process`.
 
 ```powershell
 Start-Process .\CNC-Assistant-Setup.exe -Wait -ArgumentList '/S /MODE=local'
-Start-Process .\CNC-Assistant-Setup.exe -Wait -ArgumentList '/S /MODE=remote /SERVER="http://192.168.1.20:8000/"'
+Start-Process .\CNC-Assistant-Setup.exe -Wait -ArgumentList '/S /MODE=remote /SERVER="http://192.168.1.20:8000/" /SHORTCUTS=both'
 ```
 
 ### Сборка установщика
@@ -26,7 +28,9 @@ Start-Process .\CNC-Assistant-Setup.exe -Wait -ArgumentList '/S /MODE=remote /SE
 python clients/windows/build.py --makensis "C:\Program Files (x86)\NSIS\makensis.exe"
 ```
 
-Файл `clients/windows/dist/CNC-Assistant-Setup.exe` содержит оба режима. Сборка скачивает SDK WebView2, Python, WinSW и зависимости проекта. Приложение компилируется встроенным компилятором C# из .NET Framework. Установщик включает весь runtime локального узла, кроме системного WebView2.
+Параметр `/SHORTCUTS=` принимает `both`, `start`, `desktop` или `none`. При безадресной установке клиент предложит указать адрес при первом запуске.
+
+Файл `clients/windows/dist/CNC-Assistant-Setup.exe` содержит оба режима. Сборка скачивает SDK WebView2, Python, WinSW и зависимости проекта. Приложение компилируется встроенным компилятором C# из .NET Framework. Комплект WebUI каждый раз собирается из `frontend/` текущей ветки в отдельную папку сборки. Установщик включает весь runtime локального узла, кроме системного WebView2.
 
 ## Linux
 

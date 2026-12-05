@@ -5,10 +5,13 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using System.Runtime.Versioning;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+[assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 internal static class Program
 {
@@ -47,12 +50,10 @@ internal static class Program
 
 internal sealed class Workbench : Form
 {
-    private const string LocalAddress = "http://127.0.0.1:8000/";
     private readonly string profile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CNC Assistant");
-    private readonly TextBox address = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Адрес узла" };
-    private readonly Button connect = new Button { AutoSize = true, Text = "Подключиться" };
-    private readonly Label status = new Label { AutoSize = true, Dock = DockStyle.Fill };
+    private readonly ToolStripMenuItem settings = new ToolStripMenuItem("Настройки подключения…");
+    private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
     private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, Visible = false };
     private readonly HttpClient http = new HttpClient(new HttpClientHandler
     {
@@ -62,100 +63,75 @@ internal sealed class Workbench : Form
     {
         Timeout = TimeSpan.FromSeconds(5)
     };
-    private readonly string installedAddress;
+    private readonly Connection installed;
+    private readonly string connectionFile;
+    private Connection selected;
     private Uri node;
 
     internal Workbench()
     {
         Text = "ЧПУ.Технолог";
         Font = new Font("Segoe UI", 10F);
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(590, 420);
         Size = new Size(1230, 810);
         StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi;
         BackColor = Color.FromArgb(246, 246, 244);
         ForeColor = Color.FromArgb(20, 22, 26);
 
-        installedAddress = ReadAddress(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "node.txt"), LocalAddress);
-        address.Text = SavedAddress();
-        address.Margin = new Padding(12, 4, 12, 4);
-        connect.Margin = new Padding(0, 2, 0, 2);
-        connect.Padding = new Padding(8, 2, 8, 2);
-        status.Margin = new Padding(0, 6, 0, 2);
+        connectionFile = Path.Combine(profile, "connection.txt");
+        installed = Connection.ReadDefault(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "node.txt"));
+        selected = installed.Load(connectionFile);
 
-        var bar = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            ColumnCount = 3,
-            RowCount = 2,
-            Padding = new Padding(16, 10, 16, 8),
-            BackColor = Color.White
-        };
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var label = new Label { Text = "&Адрес узла", AutoSize = true, Anchor = AnchorStyles.Left };
-        bar.Controls.Add(label, 0, 0);
-        bar.Controls.Add(address, 1, 0);
-        bar.Controls.Add(connect, 2, 0);
-        bar.Controls.Add(status, 0, 1);
-        bar.SetColumnSpan(status, 3);
-
+        var menu = new MenuStrip { BackColor = Color.White };
+        var appMenu = new ToolStripMenuItem("Приложение");
+        var exit = new ToolStripMenuItem("Выход");
+        settings.ShortcutKeys = Keys.Control | Keys.Oemcomma;
+        settings.Click += (sender, args) => OpenSettings();
+        exit.Click += (sender, args) => Close();
+        appMenu.DropDownItems.AddRange(new ToolStripItem[] { settings, new ToolStripSeparator(), exit });
+        menu.Items.Add(appMenu);
+        MainMenuStrip = menu;
+        var statusBar = new StatusStrip { SizingGrip = false };
+        statusBar.Items.Add(status);
         Controls.Add(web);
-        Controls.Add(bar);
-        connect.Click += async (sender, args) => await ConnectAsync();
-        address.KeyDown += async (sender, args) =>
+        Controls.Add(statusBar);
+        Controls.Add(menu);
+        Shown += async (sender, args) =>
         {
-            if (args.KeyCode != Keys.Enter) return;
-            args.SuppressKeyPress = true;
-            await ConnectAsync();
+            if (!selected.Local && selected.Server.Length == 0)
+            {
+                ShowStatus("Выберите узел в настройках подключения.", false);
+                OpenSettings();
+                return;
+            }
+            settings.Enabled = false;
+            try { await ConnectAsync(selected); }
+            finally { if (!IsDisposed) settings.Enabled = true; }
         };
-        Shown += async (sender, args) => await ConnectAsync();
         FormClosed += (sender, args) => http.Dispose();
     }
 
-    private static string ReadAddress(string path, string fallback)
+    private void OpenSettings()
     {
-        try
-        {
-            Uri candidate;
-            if (Program.ParseAddress(File.ReadAllText(path).Trim(), out candidate)) return candidate.AbsoluteUri;
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        return fallback;
+        using (var dialog = new ConnectionDialog(selected, ConnectAsync)) dialog.ShowDialog(this);
     }
 
-    private string SavedAddress()
+    private async Task<string> ConnectAsync(Connection choice)
     {
-        try
-        {
-            string[] lines = File.ReadAllLines(Path.Combine(profile, "connection.txt"));
-            Uri candidate;
-            if (lines.Length == 2 && lines[0] == installedAddress && Program.ParseAddress(lines[1], out candidate))
-                return candidate.AbsoluteUri;
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        return installedAddress;
-    }
-
-    private async Task ConnectAsync()
-    {
-        if (!connect.Enabled) return;
         Uri candidate;
-        if (!Program.ParseAddress(address.Text.Trim(), out candidate))
-        {
-            ShowStatus("Введите адрес вида http://192.168.1.20:8000/.", true);
-            return;
-        }
+        if (!Program.ParseAddress(choice.Address, out candidate))
+            return ConnectionError("Введите адрес сервера вида http://192.168.1.20:8000/.");
 
-        connect.Enabled = false;
-        address.ReadOnly = true;
         ShowStatus("Проверяем узел…", false);
         try
         {
+            if (choice.Local)
+            {
+                string serviceError = await Task.Run((Func<string>)Connection.CheckWindowsServices);
+                if (serviceError != null) return ConnectionError(serviceError);
+            }
             using (var response = await http.GetAsync(new Uri(candidate, "/health")))
             {
                 if (response.StatusCode != HttpStatusCode.OK)
@@ -166,42 +142,45 @@ internal sealed class Workbench : Form
                     !IsReady(await response.Content.ReadAsStringAsync()))
                     throw new HttpRequestException("По адресу не найден API ЧПУ.Технолог.");
             }
-            if (IsDisposed) return;
+            if (IsDisposed) return null;
             if (web.CoreWebView2 == null)
             {
                 Directory.CreateDirectory(profile);
                 var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(profile, "WebView"));
                 await web.EnsureCoreWebView2Async(environment);
-                if (IsDisposed) return;
+                if (IsDisposed) return null;
                 ConfigureWebView(web.CoreWebView2);
             }
             node = candidate;
             web.CoreWebView2.Navigate(node.AbsoluteUri);
             web.Visible = true;
-            address.Text = node.AbsoluteUri;
-            File.WriteAllLines(Path.Combine(profile, "connection.txt"), new[] { installedAddress, node.AbsoluteUri });
-            ShowStatus("Узел доступен", false);
+            selected = choice;
+            File.WriteAllLines(connectionFile, new[] { installed.Key, choice.Mode, choice.Server });
+            ShowStatus(choice.Local ? "Локальные службы Windows" : "Сервер · " + node.Authority, false);
+            return null;
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            ShowStatus("Для открытия WebUI установите Microsoft Edge WebView2 Runtime.", true);
+            return ConnectionError("Для открытия WebUI установите Microsoft Edge WebView2 Runtime.");
         }
         catch (TaskCanceledException)
         {
-            ShowStatus("Узел не ответил вовремя. Проверьте адрес и повторите.", true);
+            return ConnectionError("Узел не ответил вовремя. Проверьте адрес и повторите.");
         }
         catch (HttpRequestException error)
         {
-            ShowStatus("Не удалось подключиться. " + error.Message, true);
+            return ConnectionError("Не удалось подключиться. " + error.Message);
         }
         catch (Exception error)
         {
-            ShowStatus("Ошибка открытия WebUI. " + error.Message, true);
+            return ConnectionError("Ошибка открытия WebUI. " + error.Message);
         }
-        finally
-        {
-            if (!IsDisposed) { connect.Enabled = true; address.ReadOnly = false; }
-        }
+    }
+
+    private string ConnectionError(string message)
+    {
+        ShowStatus(message, true);
+        return message;
     }
 
     private static bool IsReady(string json)
@@ -226,6 +205,7 @@ internal sealed class Workbench : Form
 
     private void ConfigureWebView(CoreWebView2 core)
     {
+        web.ZoomFactor = 1;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
         core.NavigationStarting += (sender, args) => { args.Cancel = !IsNodeUrl(args.Uri); };
