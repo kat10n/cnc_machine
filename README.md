@@ -1,5 +1,7 @@
 # Рабочее место технолога ЧПУ
 
+**Версия команды 4 от 5 декабря 2026 года.** Ветка `feature/technologist-workplace`, метка `workplace-2026.12.05`. [Что вошло в версию, как её запустить и что проверено](docs/workplace-release.md) · [Windows-клиент x64](packaging/windows/CNC-Technologist.exe)
+
 ## Репетиция защиты
 
 Из корня чистого клона запустите `docker compose up -d --build`. При первой сборке Docker скачает зависимости. Откройте [рабочее место](http://localhost:8000/).
