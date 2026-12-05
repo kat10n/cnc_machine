@@ -1,0 +1,10 @@
+# Linux host with an existing SSH forward on 127.0.0.1:8081.
+services:
+  api:
+    network_mode: host
+    ports: !reset []
+    environment:
+      CNC_LOCAL_MODEL: gigachat20b-q8
+    command: ["python", "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "18080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18080/health', timeout=2).close()"]

@@ -135,7 +135,11 @@ def _header(heading, metadata, req: ExportInput, title: str, fields: list[str]):
     _set_text(heading, title)
     if req.context.purpose == "fixture":
         fields.insert(0, "Учебный пример")
-    _set_text(metadata, "    ".join([*fields, f"Редакция {req.context.revision}"]))
+    context = req.context
+    version = f"Расчёт {context.run_id}"
+    if context.parent_run_id:
+        version += f" · пересчёт от {context.parent_run_id}"
+    _set_text(metadata, "    ".join([*fields, f"Редакция {context.revision}"]) + "\n" + version)
 
 
 def _save(doc, output_dir, name, kind, operation_numbers):

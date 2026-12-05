@@ -10,7 +10,7 @@ from ..routing_feedback import STATION_ISSUES, remember_rejections
 from ..runtime import RunFiles
 from ._operation_checks import _role
 from ._plan_steps import PlanProblem, PlanStep, plan_steps
-from ._stations import StationProblem, choose_station
+from ._stations import StationProblem, active_machine_stops, choose_station
 from .geometry import finished_size_issue
 
 
@@ -114,9 +114,10 @@ def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
     except PlanProblem as exc:
         return RouteOutput(context=request.context, status=exc.status, operations=(), issues=(exc.issue,))
 
-    rejected = defaultdict(set)
+    active_stops = active_machine_stops(files, request.context.as_of)
+    rejected = defaultdict(dict)
     for item in remember_rejections(request):
-        rejected[item.operation_code, tuple(sorted(item.feature_ids))].add(item.workstation_id)
+        rejected[item.operation_code, tuple(sorted(item.feature_ids))][item.workstation_id] = item.reason
     previous = {(op.operation_code, tuple(sorted(op.feature_ids))): op for op in request.previous_operations}
     problems = []
     statuses = set()
@@ -126,7 +127,8 @@ def run(request: RouteInput, *, files: RunFiles) -> RouteOutput:
         decisions = []
         try:
             choice = choose_station(request, operations[step.code], machines, step.feature_ids,
-                                    excluded=rejected[key], previous_station=preceding, decisions=decisions)
+                                    excluded=rejected[key], previous_station=preceding,
+                                    active_stops=active_stops, decisions=decisions)
             return (*choice, tuple(decisions))
         except StationProblem as exc:
             old = previous.get(key)

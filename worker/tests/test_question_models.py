@@ -11,7 +11,8 @@ from cnc_team.contracts import Rule, SourceRef
 
 class QuestionModelTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {"YANDEX_API_KEY": "test-key", "YANDEX_FOLDER_ID": "test-folder"}))
+        self.enterContext(patch.dict(os.environ, {"CNC_ALLOW_CLOUD": "1", "YANDEX_API_KEY": "test-key",
+                                                  "YANDEX_FOLDER_ID": "test-folder"}))
         self.cloud = self.enterContext(patch.object(client, "HTTPSConnection"))
         self.response = Mock(status=200)
         self.cloud.return_value.getresponse.return_value = self.response
@@ -338,6 +339,33 @@ class QuestionModelTests(unittest.TestCase):
                     client.check_config()
                 with self.assertRaises(client.Unconfigured):
                     self.choose()
+        self.cloud.assert_not_called()
+
+    def test_cloud_disabled_even_with_valid_credentials(self):
+        with patch.dict(os.environ, {"CNC_ALLOW_CLOUD": "0"}):
+            result = answer_question("alice", self.question, self.rules)
+        self.assertEqual("unavailable", result.status)
+        self.cloud.assert_not_called()
+
+    def test_local_model_only_receives_excerpts_over_loopback(self):
+        name = "giga-test"
+        with patch.dict(os.environ, {"CNC_LOCAL_MODEL": name}), patch.object(client, "HTTPConnection") as local:
+            conn = local.return_value
+            conn.getresponse.return_value = self.response
+            for ref, status in [(1, "answered"), (99, "invalid_response")]:
+                self.mock_replies(name, [(json.dumps({"refs": [ref], "answer": "После сверки."}), "stop")])
+                result = answer_question("local", self.question, self.rules)
+                self.assertEqual(status, result.status)
+                self.assertEqual(name, result.model_id)
+                if status == "answered":
+                    self.assertEqual(self.rules, result.matches)
+            local.assert_called_with("127.0.0.1", 8081, timeout=120)
+            _, _, body, headers = conn.request.call_args.args
+            self.assertNotIn("Authorization", headers)
+            payload = json.loads(json.loads(body)["messages"][1]["content"])
+            self.assertEqual(payload["excerpts"], [{"ref": 1, "text": self.rules[0].quote}])
+            conn.request.side_effect = ConnectionRefusedError()
+            self.assertEqual("unavailable", answer_question("local", self.question, self.rules).status)
         self.cloud.assert_not_called()
 
 

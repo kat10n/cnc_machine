@@ -1,6 +1,7 @@
 """Агент 2 читает геометрию NP-04 и передаёт требования до настоящей ОК-ТК."""
 from contextlib import redirect_stderr, redirect_stdout
 import csv
+from dataclasses import replace
 from hashlib import sha256
 from importlib.util import find_spec
 import json
@@ -20,6 +21,7 @@ from cnc_team import agents
 from cnc_team.__main__ import main, read_run
 from cnc_team.contracts import ExportOutput, GeometryOutput, RouteInput, RunContext
 from cnc_team.intake import DatasetManifest, ManifestFile, ProductionAssignment, build_manifest, dataset_digest
+from cnc_team.pipeline import run_pipeline
 from cnc_team.runtime import RunFiles, initial_requests
 
 
@@ -242,6 +244,99 @@ class GeometryTests(unittest.TestCase):
         self.assertFalse({"H01", "H02"} & {f.feature_id for f in result.features})
         self.assertIn("H04", {f.feature_id for f in result.features})
 
+    def test_side_bores_use_their_own_axis_setup_and_tool_reach(self):
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+        from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+        from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType, STEPControl_Writer
+
+        cases = [
+            ("Xmax", (-1, 4, 6), (1, 0, 0), (110, 4, 6), 110),
+            ("Ymin", (7, -1, 6), (0, 1, 0), (7, 0, 6), 70),
+        ]
+        snapshot = RouteInput.model_validate_json((EXAMPLE / "03-route-in.json").read_bytes()).forecast
+        for face, start, direction, entry, depth in cases:
+            with self.subTest(face=face):
+                data = self.root / face
+                copytree(self.data, data)
+                path = data / self.manifest.files["A01"].path
+                reader = STEPControl_Reader()
+                reader.ReadFile(str(path))
+                reader.TransferRoots()
+                axis = gp_Ax2(gp_Pnt(*start), gp_Dir(*direction))
+                cutter = BRepPrimAPI_MakeCylinder(axis, 3.3, depth + 2).Shape()
+                writer = STEPControl_Writer()
+                writer.Transfer(BRepAlgoAPI_Cut(reader.OneShape(), cutter).Shape(),
+                                STEPControl_StepModelType.STEPControl_AsIs)
+                writer.Write(str(path))
+
+                def add_hole(rows):
+                    sample = next(r for r in rows if r["requirement_id"] == "RQ-16")
+                    rows.append(dict(sample, requirement_id="RQ-31", element_id="H05",
+                                     x_mm=str(entry[0]), y_mm=str(entry[1]), z_mm=str(entry[2]),
+                                     locator=f"Ось параллельна {face[0]}. Вход со стороны {face}."))
+
+                self.edit_requirements(data, add_hole)
+                for long_tool in (False, True):
+                    if long_tool:
+                        tool_path = data / self.manifest.files["A06_01"].path
+                        with tool_path.open(encoding="utf-8-sig", newline="") as stream:
+                            tools = list(csv.DictReader(stream))
+                        next(row for row in tools if row["resource_id"] == "T03")["work_length_mm"] = str(depth + 10)
+                        with tool_path.open("w", encoding="utf-8-sig", newline="") as stream:
+                            out = csv.DictWriter(stream, fieldnames=tools[0].keys())
+                            out.writeheader()
+                            out.writerows(tools)
+                    manifest = build_manifest(data, part_id=self.context.part_id)
+                    context = self.context.model_copy(update={"dataset_version": manifest.dataset_version,
+                                                              "run_id": uuid4()})
+                    folder = self.root / f"{face}-{long_tool}"
+                    folder.mkdir()
+                    roles = agents.bind(RunFiles(data, manifest, folder))
+                    roles = replace(roles, forecast=lambda request: snapshot.model_copy(update={"context": request.context}))
+                    replies = {}
+                    result = run_pipeline(roles, *initial_requests(context, manifest),
+                                          observe=lambda stage, n, req, res: replies.update({stage: res}))
+                    h = next(f for f in replies["geometry"].features if f.feature_id == "H05")
+                    self.assertEqual((direction, entry, depth, True), (h.axis, h.center_mm, h.depth_mm, h.through))
+                    self.assertFalse(replies["geometry"].requires_engineering_review)
+                    if not long_tool:
+                        self.assertEqual("needs_engineer", result.status)
+                        self.assertIn(f"26 мм недостаточна для глубины {depth} мм", result.reason)
+                        self.assertFalse(list(folder.glob("*.docx")))
+                        continue
+                    self.assertEqual("completed", result.status, result.reason)
+                    drills = [op for op in replies["route"].operations if op.operation_code == "OP40"]
+                    side_drill, = [op for op in drills if "H05" in op.feature_ids]
+                    self.assertEqual(("H05",), side_drill.feature_ids)
+                    self.assertIn("Переустановить", side_drill.setup)
+                    self.assertIn(face, side_drill.setup)
+                    card = Document(next(folder.glob("*-qc.docx")))
+                    self.assertTrue(any("H05" in row.cells[1].text and "RQ-31" in row.cells[1].text
+                                        for row in card.tables[0].rows))
+
+    def test_through_hole_can_be_located_on_the_lower_rim_by_coordinate(self):
+        data = self.root / "rim"
+        copytree(self.data, data)
+        for height, locator, valid in (
+            ("0", "Ось параллельна Z", True),
+            ("7", "Ось параллельна Z", False),
+            ("0", "Ось параллельна Z. Центр на верхней плоскости", False),
+        ):
+            with self.subTest(height=height, locator=locator):
+                def move_reference(rows):
+                    for row in rows:
+                        if row["element_id"] == "H02":
+                            row.update(z_mm=height, locator=locator)
+                self.edit_requirements(data, move_reference)
+                geometry = self.read_geometry(data)
+                self.assertEqual(not valid, geometry.requires_engineering_review)
+                if valid:
+                    hole = next(f for f in geometry.features if f.feature_id == "H02")
+                    self.assertEqual(("Вход снизу", 0.0), (hole.side, hole.center_mm[2]))
+                else:
+                    self.assertIn("RQ-19", geometry.unmatched_requirement_ids)
+
     def test_broken_step_cannot_be_reconstructed_from_a02(self):
         data = self.root / "bad-step"
         copytree(self.data, data)
@@ -251,9 +346,69 @@ class GeometryTests(unittest.TestCase):
             self.read_geometry(data)
         self.assertNotIn("установите", str(error.exception))
 
+    def test_simplified_thread_in_a02_is_not_planned_as_a_smooth_hole(self):
+        data = self.root / "thread"
+        copytree(self.data, data)
+        for note, review in (("Нарезать М8×1,25", True), ("Без резьбы", False)):
+            with self.subTest(note=note):
+                def mark_note(rows):
+                    next(row for row in rows if row["requirement_id"] == "RQ-19")["note"] = note
+                self.edit_requirements(data, mark_note)
+                geom = self.read_geometry(data)
+                self.assertEqual(review, geom.requires_engineering_review)
+                self.assertEqual(review, "RQ-19" in geom.unmatched_requirement_ids)
+
 
 @unittest.skipUnless(find_spec("OCP"), "Установите cnc-team[geometry] для проверки STEP.")
 class SyntheticGeometryTests(unittest.TestCase):
+    def test_pocket_uses_smallest_corner_and_flags_an_island_in_the_profile(self):
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+        from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+        from OCP.gp import gp_Pnt
+        from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
+        from OCP.TopAbs import TopAbs_EDGE
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopoDS import TopoDS
+        from cnc_team.agents._step_geometry import read_step
+
+        stock = BRepPrimAPI_MakeBox(40, 35, 10).Shape()
+        pocket = BRepPrimAPI_MakeBox(gp_Pnt(6, 8, 5), 24, 18, 8).Shape()
+        island = BRepPrimAPI_MakeBox(gp_Pnt(10, 12, 4), 3, 4, 10).Shape()
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pocket.step"
+            for corners, island_present, expected in ((0, False, 0), (3, False, 0),
+                                                      (4, False, 2), (4, True, None)):
+                with self.subTest(corners=corners, island=island_present):
+                    cutter = pocket
+                    if corners:
+                        rounding = BRepFilletAPI_MakeFillet(pocket)
+                        edges = TopExp_Explorer(pocket, TopAbs_EDGE)
+                        selected = 0
+                        while edges.More() and selected < corners:
+                            edge = TopoDS.Edge(edges.Current())
+                            curve = BRepAdaptor_Curve(edge)
+                            if abs(curve.Value(curve.LastParameter()).Z() - curve.Value(curve.FirstParameter()).Z()) > 1:
+                                rounding.Add(2, edge)
+                                selected += 1
+                            edges.Next()
+                        cutter = rounding.Shape()
+                    if island_present:
+                        cutter = BRepAlgoAPI_Cut(cutter, island).Shape()
+                    writer = STEPControl_Writer()
+                    writer.Transfer(BRepAlgoAPI_Cut(stock, cutter).Shape(), STEPControl_StepModelType.STEPControl_AsIs)
+                    writer.Write(str(path))
+                    model = read_step(path.read_bytes())
+                    pockets = [f for f in model.candidates if f.family == "pocket"]
+                    if island_present:
+                        self.assertFalse(pockets)
+                        self.assertTrue(any("островка" in q for q in model.questions))
+                    else:
+                        item, = pockets
+                        self.assertFalse(model.questions)
+                        self.assertEqual(expected, item.min_corner_radius_mm)
+
     def test_blind_bore_through_bore_and_external_boss_of_equal_radius(self):
         # Тело с тремя цилиндрами Ø6 создаётся с нуля; учебный архив не нужен.
         from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse

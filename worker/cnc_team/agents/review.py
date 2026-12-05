@@ -4,6 +4,7 @@ from ..catalogs import read_table
 from ..contracts import Issue, ReviewInput, ReviewOutput, SourceRef
 from ..runtime import RunFiles
 from . import _inspection, _operation_checks, _tooling
+from ._stations import active_machine_stops
 from .geometry import finished_size_issue
 
 
@@ -41,6 +42,11 @@ def run(request: ReviewInput, *, files: RunFiles) -> ReviewOutput:
                                "part_id element_id parameter nominal_or_limit lower_deviation "
                                "upper_deviation unit reference_bases measurement_id locator feature_type x_mm y_mm z_mm")
     issues = _operation_checks.check_operations(request, machines, operations, transitions)
+    active_stops = active_machine_stops(files, request.context.as_of)
+    for op in request.route.operations:
+        if stop := active_stops.get(op.workstation_id):
+            issues.append(Issue(code=stop.code, message=f"{op.workstation_id}: {stop.message}.",
+                                source=stop.source, operation_number=op.number, op_uid=op.op_uid))
     if issues:
         return _with_issues(request, issues)
 

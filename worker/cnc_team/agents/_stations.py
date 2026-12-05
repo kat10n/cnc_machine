@@ -1,8 +1,60 @@
 """Выбор рабочего места для операции по A05 и прогнозу на момент запуска."""
+from datetime import datetime
 from typing import Literal, NamedTuple
 
+from ..catalogs import read_table
 from ..contracts import Issue, RouteInput, SourceRef, StationCandidate
+from ..runtime import RunFiles
+from ._forecast_data import CADENCE, latest_reading, read_readings
 from ._operation_checks import _capacity_issue, _ids, _position_issue, _role
+
+
+_STOP_REASONS = {"FAILURE": "действующий отказ", "PLANNED_MAINT": "плановое ТО"}
+
+
+def active_machine_stops(files: RunFiles, as_of: datetime) -> dict[str, Issue]:
+    """Интервалы остановки A09 и текущее ТО по последнему замеру станка."""
+    events = read_table(files, "A09", "event_id", "machine_id started_at ended_at event_type")
+    stops = {}
+    maintenance_ends: dict[str, datetime] = {}
+    for event_id, event in events.items():
+        reason = _STOP_REASONS.get(event["event_type"])
+        if reason is None:
+            continue
+        station = event["machine_id"]
+        try:
+            start = datetime.fromisoformat(event["started_at"])
+            if start.utcoffset() is None:
+                raise ValueError
+            if start > as_of:
+                continue
+            if event["ended_at"]:
+                end = datetime.fromisoformat(event["ended_at"])
+                if end.utcoffset() is None or end <= start:
+                    raise ValueError
+                if end <= as_of:
+                    if event["event_type"] == "PLANNED_MAINT":
+                        maintenance_ends[station] = max(end, maintenance_ends.get(station, end))
+                    continue
+        except ValueError as exc:
+            raise ValueError(f"A09/{event_id}: проверьте границы интервала и часовой пояс.") from exc
+        issue = Issue(code="MACHINE_UNAVAILABLE", message=f"{reason} по A09/{event_id}",
+                      source=SourceRef(file_id="A09", locator=event_id))
+        stops.setdefault(station, issue)
+
+    history = read_readings(files.read("A08"), "A08", as_of)
+    updates = (read_readings(files.read("A10_01"), "A10_01", as_of)
+               if "A10_01" in files.manifest.files else {})
+    for station, rows in history.items():
+        reading, source = latest_reading(rows, updates.get(station, []), "A08", "A10_01")
+        if station in stops or reading is None or reading.state != "PLANNED_MAINT":
+            continue
+        if as_of - reading.time > CADENCE or maintenance_ends.get(station, reading.time) > reading.time:
+            continue
+        stamp = reading.time.isoformat()
+        stops[station] = Issue(code="MACHINE_UNAVAILABLE", message=f"плановое ТО по {source}, {stamp}",
+                               source=SourceRef(file_id=source, locator=f"{station}, {stamp}"))
+    return stops
 
 
 class StationProblem(Exception):
@@ -33,7 +85,7 @@ def _technical_issue(request, machine, station, code, role, feature_ids):
     assignment = _Assignment(station, feature_ids)
     issue = _capacity_issue(request, assignment, machine, role)
     if issue is None and role in {"pocket", "ledge", "counterbore", "drill", "predrill", "ream"}:
-        issue = _position_issue(request, assignment, machine)
+        issue = _position_issue(request, assignment, machine, role)
     return issue
 
 
@@ -42,7 +94,8 @@ def _score(value: float) -> str:
 
 
 def choose_station(request: RouteInput, operation: dict, machines: dict, feature_ids: tuple[str, ...],
-                   *, excluded: set[str], previous_station: str | None = None,
+                   *, excluded: dict[str, Issue | None] | set[str], previous_station: str | None = None,
+                   active_stops: dict[str, Issue] | None = None,
                    decisions: list[StationCandidate] | None = None
                    ) -> tuple[str, str, tuple[SourceRef, ...]]:
     code = operation["operation_id"]
@@ -83,7 +136,17 @@ def choose_station(request: RouteInput, operation: dict, machines: dict, feature
                 refs.append(source)
             continue
         if station in excluded:
-            reject(station, "REVIEW_REJECTED", "исключён по замечанию к назначению", station_ref)
+            issue = excluded.get(station) if isinstance(excluded, dict) else None
+            if issue is None:
+                reject(station, "REVIEW_REJECTED", "исключён по замечанию к назначению", station_ref)
+            else:
+                reject(station, issue.code, issue.message.rstrip("."), issue.source)
+                refs.append(issue.source)
+            continue
+        if active_stops and station in active_stops:
+            stop = active_stops[station]
+            reject(station, stop.code, stop.message, stop.source)
+            refs.append(stop.source)
             continue
         issue = _technical_issue(request, machines.get(station), station, code, role, feature_ids)
         if issue:

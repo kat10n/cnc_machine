@@ -6,7 +6,7 @@ import re
 
 from ..contracts import Feature, GeometryInput, GeometryOutput, Issue, SizeMM, SourceRef
 from ..runtime import RunFiles
-from ._geometry_requirements import DrawingRow, read_requirements, words
+from ._geometry_requirements import DrawingRow, read_requirements, special_process, words
 from ._step_geometry import EPS, Candidate, StepGeometry, read_step
 
 
@@ -40,6 +40,11 @@ def _side_conflict(row: DrawingRow, candidate: Candidate) -> bool:
             or "глух" in row.feature_type and candidate.through is not False):
         return True
     side = words(candidate.side)
+    if candidate.family in {"hole", "counterbore"}:
+        named = re.search(r"\b([xy](?:min|max))\b", text)
+        if ((named and named[1] not in side)
+                or ("боков" in text and _axis_parallel(candidate.axis, 2))):
+            return True
     return ((any(term in text for term in _BOTTOM)
              and not any(term in side for term in ("снизу", "нижн")))
             or (any(term in text for term in _TOP)
@@ -47,13 +52,21 @@ def _side_conflict(row: DrawingRow, candidate: Candidate) -> bool:
 
 
 def _drawing_entry(candidate: Candidate, rows: list[DrawingRow]) -> Candidate:
-    # Через сквозной канал подход возможен с обеих сторон. Если A02 явно
-    # задаёт нижний вход, привязываем точку к противоположной кромке канала.
-    if (candidate.family == "hole" and candidate.through and candidate.depth_mm
-            and "сверху" in words(candidate.side)
-            and any(term in row.locator for row in rows for term in _BOTTOM)):
-        x, y, z = candidate.center_mm
-        return replace(candidate, side="Вход снизу", center_mm=(x, y, z - candidate.depth_mm))
+    # STEP привязывает сквозной канал к кромке с большей координатой.
+    # A02 может задавать противоположную кромку словами или её координатой.
+    if candidate.family != "hole" or not candidate.through or not candidate.depth_mm:
+        return candidate
+    axis = next((i for i in range(3) if _axis_parallel(candidate.axis, i)), None)
+    if axis is None:
+        return candidate
+    low = candidate.center_mm[axis] - candidate.depth_mm
+    terms = _BOTTOM if axis == 2 else (f"{_AXES[axis]}min",)
+    if any((row.point[axis] is not None and _near(row.point[axis], low))
+           or any(term in row.locator or term in row.feature_type for term in terms) for row in rows):
+        point = list(candidate.center_mm)
+        point[axis] = low
+        side = "Вход снизу" if axis == 2 else f"Вход со стороны {_AXES[axis].upper()}min"
+        return replace(candidate, side=side, center_mm=tuple(point))
     return candidate
 
 
@@ -146,11 +159,11 @@ def _agrees(row: DrawingRow, candidate: Candidate) -> bool:
             and (req.upper is None or value <= req.upper + epsilon))
 
 
-def _has_location(rows: list[DrawingRow], family: str) -> bool:
+def _has_location(rows: list[DrawingRow], candidate: Candidate) -> bool:
     coords = {i for row in rows for i, x in enumerate(row.point) if x is not None}
-    if family in ("hole", "counterbore", "pocket"):
-        # В поддерживаемом призматическом семействе X/Y различают центры
-        # элементов, в том числе отверстий одинакового диаметра.
+    if candidate.family in {"hole", "counterbore"}:
+        return all(i in coords or _axis_parallel(candidate.axis, i) for i in range(3))
+    if candidate.family == "pocket":
         return {0, 1} <= coords
     return bool(coords)
 
@@ -176,6 +189,11 @@ def _ledge_extent(rows: list[DrawingRow], candidate: Candidate, body: Candidate)
 def _candidates(rows: list[DrawingRow], shape: StepGeometry) -> tuple[list[int], str]:
     # A02 labels roughness and form tolerance as requirements on an existing feature.
     # Other unidentified feature types must not silently inherit its classification.
+    for row in rows:
+        special = special_process(row.feature_type, row.locator, row.requirement.parameter, row.note)
+        if special:
+            return [], (f"{row.requirement.requirement_id}: «{special}» требует отдельного перехода "
+                        "и контроля. Уточните способ обработки этого элемента")
     feature_types = {row.feature_type for row in rows} - {"шероховатость", "допуск формы"}
     families = {_family(label) for label in feature_types}
     if None in families:
@@ -183,10 +201,10 @@ def _candidates(rows: list[DrawingRow], shape: StepGeometry) -> tuple[list[int],
     if len(families) != 1:
         return [], "уточните тип поверхности по чертежу и A02"
     family = families.pop()
-    if not _has_location(rows, family):
-        return [], "в A02 не хватает координат для идентификации поверхности"
     oriented = {i: _drawing_entry(c, rows) for i, c in enumerate(shape.candidates) if c.family == family}
-    candidates = list(oriented)
+    candidates = [i for i, candidate in oriented.items() if _has_location(rows, candidate)]
+    if oriented and not candidates:
+        return [], "в A02 не хватает координат для идентификации поверхности"
     if family == "ledge":
         body = next(c for c in shape.candidates if c.family == "body")
         candidates = [i for i in candidates if _ledge_extent(rows, oriented[i], body)]
@@ -210,7 +228,8 @@ def _as_feature(key: str, candidate: Candidate, file_id: str) -> Feature:
                    source=SourceRef(file_id=file_id, locator=candidate.locator),
                    center_mm=candidate.center_mm, axis=candidate.axis,
                    diameter_mm=candidate.diameter_mm, depth_mm=candidate.depth_mm,
-                   through=candidate.through, dimensions_mm=candidate.dimensions_mm)
+                   through=candidate.through, dimensions_mm=candidate.dimensions_mm,
+                   min_corner_radius_mm=candidate.min_corner_radius_mm)
 
 
 def finished_size_issue(files: RunFiles, bounds_mm: SizeMM) -> Issue | None:

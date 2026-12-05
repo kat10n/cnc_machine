@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from math import isfinite
+import re
 
 from ..catalogs import read_table
 from ..contracts import Requirement, SourceRef
@@ -14,10 +15,19 @@ class DrawingRow:
     feature_type: str
     locator: str
     point: tuple[float | None, float | None, float | None]
+    note: str = ""
 
 
 def words(text: str) -> str:
     return " ".join(text.replace("_", " ").casefold().replace("ё", "е").split())
+
+
+def special_process(*fields: str) -> str | None:
+    label = words(" ".join(fields))
+    label = re.sub(r"\bбез (?:резьбы|зенковки)\b", "", label)
+    match = re.search(r"\b(?:резьб\w*|метчик\w*|зенков\w*|зенкован\w*|"
+                      r"[мm]\d+\s*[хx×]\s*\d+(?:[.,]\d+)?)\b", label)
+    return match[0] if match else None
 
 
 def _number(raw: str) -> Decimal:
@@ -64,7 +74,7 @@ def _read_row(row: dict[str, str], file_id: str) -> DrawingRow:
         instrument_id=row["measurement_id"] or None, source=SourceRef(file_id=file_id, locator=rid),
     )
     point = tuple(float(_number(row[axis])) if row[axis] else None for axis in ("x_mm", "y_mm", "z_mm"))
-    return DrawingRow(req, words(row["feature_type"]), words(row["locator"]), point)
+    return DrawingRow(req, words(row["feature_type"]), words(row["locator"]), point, words(row.get("note", "")))
 
 
 def read_requirements(files: RunFiles, file_id: str, part_id: str) -> list[DrawingRow]:

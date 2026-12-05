@@ -6,7 +6,7 @@ import re
 from typing import Literal
 
 from ..contracts import Feature, Issue, RouteInput, SourceRef
-from ._operation_checks import _ids, _kind, _role, _side
+from ._operation_checks import _SIDE_AXIS, _ids, _kind, _role, _side
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,9 @@ def _hole_process(feature, reqs, roles, operations, transitions, resources):
     method = "drill" if candidates["drill"] and not finish else "ream"
     if not candidates[method] and candidates["drill"]:
         method = "drill"
-    code = _single(list(dict.fromkeys(candidates[method])), f"{feature.feature_id}, Ø{diameter:g} мм", feature.source)
+    hole_kind = "сквозное" if feature.through else "глухое"
+    code = _single(list(dict.fromkeys(candidates[method])),
+                   f"{feature.feature_id}, {hole_kind} отверстие Ø{diameter:g} мм", feature.source)
     if method == "drill":
         return (code,), evidence
     ref = SourceRef(file_id="A05_02", locator=code)
@@ -168,6 +170,17 @@ def plan_steps(request: RouteInput, operations: dict, transitions: dict, resourc
         code = _single(roles[role], role, features[0].source)
         append(code, features, setup, reason)
 
+    def milling_method(role, feature, side):
+        applicable = []
+        for code in roles[role]:
+            row = operations[code]
+            descriptions = [row["operation_name"], row["note"]]
+            descriptions.extend(transitions[tid]["action"] for tid in _ids(row["transition_ids"]) if tid in transitions)
+            directions = {_side(text) for text in descriptions} - {None}
+            if directions == {side} or (not directions and role != "counterbore"):
+                applicable.append(code)
+        return _single(applicable, f"{feature.feature_id}, {feature.kind}, {feature.side}", feature.source)
+
     body = kinds["body"]
     faces, lateral = [], []
     for plane in kinds["plane"]:
@@ -196,12 +209,7 @@ def plan_steps(request: RouteInput, operations: dict, transitions: dict, resourc
     for role, label in (("ledge", "уступ"), ("pocket", "карман")):
         for f in kinds[role]:
             side = _access(f)
-            code = _single(roles[role], label, f.source)
-            row = operations[code]
-            expected = _side(row["operation_name"] + " " + row["note"])
-            if expected and side != expected:
-                _stop("NO_PROCESS", f"{code} не обеспечивает доступ к {f.feature_id} с заданной стороны.",
-                      f.source, "blocked")
+            code = milling_method(role, f, side)
             approach = "сверху" if side == "top" else "снизу после переустанова"
             append(code, [f], f"Опереть деталь на базовую плоскость, ориентировать по боковым базам. Подвод {approach}.",
                    f"Обработать {label} с привязкой к готовым базам.")
@@ -214,8 +222,13 @@ def plan_steps(request: RouteInput, operations: dict, transitions: dict, resourc
         families[key].append(hole)
         evidence[key].extend(refs)
     for (sequence, side), holes in sorted(families.items(), key=lambda item: (len(item[0][0]), item[0])):
-        direction = "сверху" if side == "top" else "снизу после переустанова"
-        setup = f"Опереть на плоскость и установить по боковым базам. Подвести инструмент {direction}."
+        if side in _SIDE_AXIS:
+            face = side[0].upper() + side[1:]
+            setup = (f"Переустановить деталь на 90° и закрепить на опорах с упорами. "
+                     f"Восстановить базы, совместить ось {face[0]} со шпинделем. Подвод со стороны {face}.")
+        else:
+            direction = "сверху" if side == "top" else "снизу после переустанова"
+            setup = f"Опереть на плоскость и установить по боковым базам. Подвести инструмент {direction}."
         if any(f.through for f in holes):
             setup += " Обеспечить свободный выход инструмента."
         refs = evidence[sequence, side]
@@ -226,16 +239,26 @@ def plan_steps(request: RouteInput, operations: dict, transitions: dict, resourc
                       "ream": "Довести подготовленное отверстие до заданного диаметра и качества поверхности."}[role]
             append(code, holes, setup, reason, refs)
 
+    stepped_holes = set()
     for step in kinds["counterbore"]:
-        if _access(step) != "bottom":
-            _stop("UNKNOWN_ACCESS", f"Уточните способ обработки верхней ступени {step.feature_id}.", step.source)
-        axes = [hole for hole in kinds["hole"] if hole.through and hole.center_mm and step.center_mm
+        side = _access(step)
+        if side not in {"top", "bottom"}:
+            _stop("UNKNOWN_ACCESS", f"Уточните боковой установ для ступени {step.feature_id}.", step.source)
+        axes = [hole for hole in kinds["hole"] if hole.through and _access(hole) in {"top", "bottom"}
+                and hole.center_mm and step.center_mm
                 and hypot(hole.center_mm[0] - step.center_mm[0], hole.center_mm[1] - step.center_mm[1]) <= 1e-6]
         if len(axes) != 1:
             _stop("AMBIGUOUS_AXIS", f"Для {step.feature_id} требуется одна подтверждённая ось сквозного отверстия.", step.source)
-        by_role("counterbore", [step, axes[0]], "Перевернуть и закрепить деталь с доступом снизу. "
-                "Восстановить базы и совместить ось ступени с обработанным отверстием.",
-                "После сверления обработать цилиндрическую ступень по общей оси.")
+        hole = axes[0]
+        if hole.feature_id in stepped_holes:
+            _stop("MULTISTAGE_BORE", f"Для нескольких ступеней отверстия {hole.feature_id} "
+                  "подтвердите порядок обработки и длину хода инструмента.", step.source)
+        stepped_holes.add(hole.feature_id)
+        code = milling_method("counterbore", step, side)
+        setup = ("Перевернуть и закрепить деталь с доступом снизу." if side == "bottom"
+                 else "Закрепить деталь с доступом сверху.")
+        append(code, [step, hole], setup + " Восстановить базы и совместить ось ступени с обработанным отверстием.",
+               "После сверления обработать цилиндрическую ступень по общей оси.")
     if not steps:
         _stop("NO_CUTTING_FEATURES", "По геометрии и припускам не определена операция обработки.",
               geom.features[0].source)

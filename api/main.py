@@ -4,15 +4,17 @@ import json
 import mimetypes
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from fastapi_offline import FastAPIOffline
 from pydantic import BaseModel, Field
 from cnc_team import agents, contracts as c
+from cnc_team.agents import document_questions, _question_models
 from cnc_team.bundles import MAX_CHANGE, MAX_UPLOAD, read_availability
 from cnc_team.intake import DatasetManifest, read_verified
 from cnc_team.runtime import RunFiles, initial_requests
@@ -36,6 +38,11 @@ class RunResult(BaseModel):
 class RuleQuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     method: c.RuleQuestionMethod = "search"
+
+
+class DocumentQuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    scope: Literal["all", "A04", "A07"] = "all"
 
 
 def _fail(status: int, code: str, message: str):
@@ -108,8 +115,9 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                                     else os.environ.get("CNC_ALLOW_FIXTURES") == "1")
         yield
 
-    app = FastAPI(title="CNC Assistant", version="1", lifespan=lifespan,
-                  telemetry={"tracing": False, "metrics": False, "logs": False})
+    app = FastAPIOffline(title="CNC Assistant", version="1", lifespan=lifespan,
+                         swagger_ui_parameters={"validatorUrl": None},
+                         telemetry={"tracing": False, "metrics": False, "logs": False})
     prefix = "/api/v1/runs"
 
     @app.get("/health")
@@ -184,6 +192,34 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                                              "question_method": payload.method})
         files = RunFiles(store.input_root(job), manifest, folder)
         return agents.bind(files).rules(rules_input)
+
+    @app.post(prefix + "/{run_id}/document-questions")
+    def ask_document_question(run_id: UUID, payload: DocumentQuestionRequest, request: Request):
+        store = request.app.state.store
+        job = _job(store, run_id)
+        folder = _result_dir(store, job)
+        if job.status == "failed":
+            _fail(409, "RUN_FAILED", "Снимок документов недоступен.")
+        question = payload.question.strip()
+        if not question:
+            _fail(422, "EMPTY_QUESTION", "Введите вопрос технолога.")
+        manifest = DatasetManifest.model_validate_json((folder / "manifest.json").read_bytes())
+        files = RunFiles(store.input_root(job), manifest, folder)
+        items = []
+        for key in ("A04", "A07_01", "A07_02"):
+            if key in manifest.files and (payload.scope == "all" or key.startswith(payload.scope)):
+                try:
+                    raw = files.read(key)
+                except (ValueError, OSError):
+                    _fail(409, "SOURCE_CHANGED", "Нарушена целостность исходного файла.")
+                items.extend(document_questions.passages(key, raw))
+        if not items:
+            _fail(409, "SOURCE_NOT_FOUND", "Выбранные документы отсутствуют в снимке.")
+        try:
+            result = document_questions.answer(question, items)
+        except _question_models.SelectionError as exc:
+            _fail(503, "MODEL_ERROR", str(exc))
+        return {**result, "note": document_questions.NO_ANSWER if not result["evidence"] else None}
 
     @app.post(prefix + "/{run_id}/recalculations", status_code=202, response_model=RunRecord)
     def recalculate(run_id: UUID, request: Request, response: Response, change: Annotated[UploadFile, File()],
@@ -271,6 +307,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
     _mount_web(app)
+
     return app
 
 

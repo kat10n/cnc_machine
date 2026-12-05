@@ -82,7 +82,7 @@ class Issue(Record):
     candidates: tuple[StationCandidate, ...] = ()
 
 
-RuleQuestionMethod = Literal["search", "alice"]
+RuleQuestionMethod = Literal["search", "local", "alice"]
 
 
 class RulesInput(Message):
@@ -175,6 +175,7 @@ class Feature(Record):
     depth_mm: PositiveFloat | None = None
     through: bool | None = None
     dimensions_mm: tuple[Annotated[float, Field(ge=0)], ...] | None = None
+    min_corner_radius_mm: Annotated[float, Field(ge=0)] | None = None
 
 
 class Requirement(Record):
@@ -299,6 +300,7 @@ class RejectedAssignment(Record):
     operation_code: Text
     feature_ids: tuple[Text, ...]
     workstation_id: Text
+    reason: Issue | None = None
 
 
 class RouteInput(Message):

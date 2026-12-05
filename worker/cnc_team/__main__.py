@@ -233,7 +233,7 @@ def main(argv=None):
     ask.add_argument("--run", required=True, type=Path)
     ask.add_argument("--data", required=True, type=Path)
     ask.add_argument("--question", required=True)
-    ask.add_argument("--method", choices=("search", "alice"), default="search")
+    ask.add_argument("--method", choices=("search", "local", "alice"), default="search")
     ask.add_argument("--out", required=True, type=Path)
     pair = cmd.add_parser("review-export", help="Проверить маршрут агентом 4 и выпустить карты агентом 5")
     pair.add_argument("--run", required=True, type=Path, help="Каталог с context.json и manifest.json")

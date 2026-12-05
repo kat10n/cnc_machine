@@ -24,5 +24,6 @@ def initial_requests(context: c.RunContext, manifest: DatasetManifest
     return (
         c.RulesInput(context=context, job=manifest.job, rules_file="A04", forms_file="A07_01"),
         c.GeometryInput(context=context, step_file="A01", requirements_file="A02"),
-        c.ForecastInput(context=context, history_file="A08", events_file="A09"),
+        c.ForecastInput(context=context, history_file="A08", events_file="A09",
+                        observations_file="A10_01" if "A10_01" in manifest.files else None),
     )

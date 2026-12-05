@@ -1,0 +1,14 @@
+[Unit]
+Description=CNC workplace API
+After=network.target
+[Service]
+User=cnc-workplace
+WorkingDirectory=/opt/cnc-workplace
+Environment=CNC_DATA_DIR=/var/lib/cnc-workplace
+Environment=CNC_LOCAL_MODEL=gigachat20b-q8
+StateDirectory=cnc-workplace
+ExecStart=/opt/cnc-workplace/venv/bin/python -m uvicorn api.main:app --host 127.0.0.1 --port 18080
+Restart=on-failure
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

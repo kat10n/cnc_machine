@@ -51,12 +51,20 @@ class APIContractTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA"), "Нужен ZIP NP-04 из комплекта участника")
     def test_real_step_word_and_recalculation_survive_api_restart(self):
         archive = Path(os.environ["CNC_TEAM_DATA"]).read_bytes()
+        for mode in ("live", "fixture"):
+            with self.subTest(mode=mode):
+                self.check_recalculation(archive, mode)
+
+    def check_recalculation(self, archive, mode):
         change = b"machine_id,available,scenario,note\nM01,no,REPLAY,Test\n"
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             store = RunStore(root)
-            with TestClient(create_app(root, allow_fixtures=True)) as client:
-                first = client.post(PREFIX, data={"part_id": "NP-04", "revision": "training", "mode": "fixture"},
+            with TestClient(create_app(root, allow_fixtures=mode == "fixture")) as client:
+                fields = {"part_id": "NP-04", "revision": "training"}
+                if mode == "fixture":
+                    fields["mode"] = mode
+                first = client.post(PREFIX, data=fields,
                                     files={"bundle": ("NP-04.zip", archive)})
                 self.assertEqual(202, first.status_code, first.text)
                 self.assertTrue(process_next(store, FIXTURE))
@@ -70,6 +78,12 @@ class APIContractTests(unittest.TestCase):
                 for url, machine in ((base, "M01"), (child, "M02")):
                     result = restarted.get(url + "/result").json()
                     self.assertEqual("completed", result["run"]["status"], result)
+                    self.assertEqual(mode, result["run"]["mode"])
+                    forecast = result["forecast"]
+                    self.assertEqual(24, forecast["horizon_hours"])
+                    self.assertEqual({"M01", "M02", "M03"}, {r["machine_id"] for r in forecast["risks"]})
+                    if mode == "live":
+                        self.assertIn("L2-регрессия", forecast["model_version"])
                     self.assertIn("U03", {rule["rule_id"] for rule in result["rules"]["rules"]})
                     self.assertEqual("A04", next(rule for rule in result["rules"]["rules"]
                                                  if rule["rule_id"] == "U03")["source"]["file_id"])

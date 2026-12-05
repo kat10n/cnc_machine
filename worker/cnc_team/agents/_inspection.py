@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from ..contracts import Feature, Inspection, Issue, Requirement, ReviewInput, SourceRef
+from ._geometry_requirements import special_process
 
 
 ENGINEER_CODES = {
@@ -92,15 +93,15 @@ def _geometry_error(req: Requirement, feature: Feature, row: dict[str, str], bou
         value = feature.diameter_mm
     elif parameter == "глубина от верха":
         value = feature.depth_mm
-    elif parameter in ("x центра", "y центра", "x оси", "y оси") and feature.center_mm is not None:
+    elif parameter in ("x центра", "y центра", "z центра", "x оси", "y оси", "z оси") and feature.center_mm is not None:
         coordinate = parameter[0]
-        axis = "xy".index(coordinate)
+        axis = "xyz".index(coordinate)
         # U01 совмещает начало системы модели с базами B по X и C по Y.
         # Размер от другой базы можно сверить лишь при явной общей привязке.
         position = row.get(coordinate + "_mm")
         if position and (req.nominal is None or not _number_agrees(position, _decimal(req.nominal))):
             return ""
-        origin_base = "B" if coordinate == "x" else "C"
+        origin_base = {"x": "B", "y": "C", "z": "A"}[coordinate]
         if not position and req.datum_ids != (origin_base,):
             return ""
         # Координата точки на наклонной оси зависит от сечения. Для неё нужна
@@ -247,6 +248,9 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
             continue
         if difference:
             issue("A02_MISMATCH", f"{key}: поле «{difference}» в сообщении расходится с A02.", "A02", key)
+            continue
+        if special := special_process(row.get("feature_type", ""), row["locator"], req.parameter, row.get("note", "")):
+            issue("A02_UNSUPPORTED", f"{key}: подтвердите переход и контроль для «{special}».", "A02", key)
             continue
         feature = features[req.feature_id]
         geometry_error = _geometry_error(req, feature, row, request.geometry.bounds_mm)

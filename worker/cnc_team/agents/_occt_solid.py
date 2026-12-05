@@ -106,6 +106,9 @@ class Solid:
         solids = list(_explore(shape, TopAbs_ShapeEnum.TopAbs_SOLID))
         if len(solids) != 1:
             raise ValueError(f"A01: требуется одно твёрдое тело, найдено {len(solids)}.")
+        if TopExp_Explorer(shape, TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_SOLID).More():
+            raise ValueError("A01: кроме твёрдого тела найдены отдельные поверхности. "
+                             "Уточните состав детали или передайте одну замкнутую модель.")
         solid = TopoDS.Solid(solids[0])
         if not BRepCheck_Analyzer(solid).IsValid():
             raise ValueError("A01: требуется сверка целостности топологии STEP.")

@@ -59,6 +59,8 @@ def _feature_dimensions(feature: Feature) -> str:
         values.append(f"Размеры {_dimensions(feature.dimensions_mm)} мм")
     if feature.diameter_mm is not None:
         values.append(f"Ø{_number(feature.diameter_mm)} мм")
+    if feature.min_corner_radius_mm is not None:
+        values.append(f"Наименьший внутренний радиус {_number(feature.min_corner_radius_mm)} мм")
     if feature.depth_mm is not None:
         values.append(f"Глубина {_number(feature.depth_mm)} мм")
     if feature.through is not None:

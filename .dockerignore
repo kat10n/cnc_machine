@@ -13,3 +13,7 @@ dist
 build
 *.log
 frontend/release/
+**/.env.local
+**/.venv
+**/local-data
+**/runs
