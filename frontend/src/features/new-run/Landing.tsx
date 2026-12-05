@@ -59,7 +59,7 @@ export function Landing({ onCreated }: Props) {
   }, [bundle]);
 
   const canSubmit =
-    Boolean(bundle) && Boolean(partId) && Boolean(revision) && !partError && !revisionError && !fileError;
+    Boolean(bundle) && Boolean(partId) && Boolean(revision.trim()) && !partError && !revisionError && !fileError;
 
   const acceptFile = (file: File | null) => {
     setBundle(file);
@@ -75,7 +75,7 @@ export function Landing({ onCreated }: Props) {
   };
 
   const submit = async () => {
-    if (!bundle || !canSubmit || submitting) return;
+    if (!bundle || !canSubmit || abortRef.current) return;
     setSubmitting(true);
     setError(null);
     const controller = new AbortController();
@@ -89,7 +89,7 @@ export function Landing({ onCreated }: Props) {
         idempotencyKey: key,
         signal: controller.signal,
       });
-      onCreated(run);
+      if (!controller.signal.aborted) onCreated(run);
     } catch (submitError) {
       setError({
         title: 'Расчёт не запущен',
@@ -97,6 +97,7 @@ export function Landing({ onCreated }: Props) {
         text: errorText(submitError),
       });
     } finally {
+      abortRef.current = null;
       setSubmitting(false);
     }
   };

@@ -10,14 +10,12 @@ interface Props {
   runId: string;
   view: OperationView | null;
   issues: Issue[];
-  onOpenDocument: (artifactId: string) => void;
 }
-
 function inspectionFor(view: OperationView, requirement: Requirement) {
   return view.inspections.find((check) => check.requirement_id === requirement.requirement_id) ?? null;
 }
 
-export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
+export function OperationPanel({ runId, view, issues }: Props) {
   if (!view) {
     return (
       <aside className="panel" aria-label="Выбранная операция">
@@ -209,6 +207,7 @@ export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
               const lower = check?.lower ?? requirement.lower;
               const upper = check?.upper ?? requirement.upper;
               const unit = check?.unit ?? requirement.unit;
+              const instrument = check?.instrument_id ?? requirement.instrument_id;
               return (
                 <div key={requirement.requirement_id} className="req">
                   <div className="req__head">
@@ -220,7 +219,7 @@ export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
                   </div>
                   <div className="req__method">
                     {requirement.parameter}
-                    {requirement.instrument_id ? ` · ${requirement.instrument_id}` : ''}
+                    {instrument ? ` · ${instrument}` : ''}
                     {check ? ` · ${check.method}` : ''}
                   </div>
                   {check ? <span className="req__conclusion">{check.conclusion}</span> : null}
@@ -243,11 +242,10 @@ export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
           {view.documents.length ? (
             <div className="doc-list">
               {view.documents.map((doc) => (
-                <button
+                <a
                   key={doc.artifact_id}
-                  type="button"
                   className="doc"
-                  onClick={() => onOpenDocument(doc.artifact_id)}
+                  href={artifactUrl(runId, doc.artifact_id)}
                 >
                   <span className="doc__icon" aria-hidden="true">
                     {DOCUMENT_SHORT[doc.kind] ?? 'ДОК'}
@@ -263,7 +261,7 @@ export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
                   <span className="btn btn--quiet" aria-hidden="true">
                     <IconDownload size={14} />
                   </span>
-                </button>
+                </a>
               ))}
             </div>
           ) : (
@@ -273,8 +271,4 @@ export function OperationPanel({ runId, view, issues, onOpenDocument }: Props) {
       </div>
     </aside>
   );
-}
-
-export function artifactHref(runId: string, artifactId: string): string {
-  return artifactUrl(runId, artifactId);
 }

@@ -1781,6 +1781,10 @@ button {
     grid-template-columns: 1fr;
   }
 
+  .compare-side {
+    align-items: flex-start;
+  }
+
   .compare-side--after {
     text-align: left;
     align-items: flex-start;
@@ -1805,12 +1809,37 @@ button {
     display: none;
   }
 
+  .topbar__meta {
+    display: none;
+  }
+
   .form-row {
     grid-template-columns: 1fr;
   }
 
   .runbar {
     padding: var(--s-3);
+  }
+
+  .runbar__spacer {
+    display: none;
+  }
+
+  .runbar__part,
+  .card__head {
+    flex-wrap: wrap;
+  }
+
+  .runbar__rev {
+    overflow-wrap: anywhere;
+  }
+
+  .tabs {
+    flex-wrap: wrap;
+  }
+
+  .tab {
+    flex: 0 0 auto;
   }
 
   .history-row {

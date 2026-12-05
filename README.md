@@ -16,7 +16,7 @@ open http://127.0.0.1:8000/            # интерфейс
 open http://127.0.0.1:8000/docs        # OpenAPI
 ```
 
-Экран восстанавливается по ссылке `/?run=<uuid>&view=route|forecast|documents|comparison|rules&op=<op_uid>`, поэтому результат можно открыть после перезапуска контейнеров. Для разработки: `cd frontend && npm install && npm run dev` (прокси на `127.0.0.1:8000`). Подробности и список экранов — в [frontend/README.md](frontend/README.md).
+Экран восстанавливается по ссылке `/?run=<uuid>&view=route|forecast|documents|comparison|rules&op=<op_uid>`, поэтому результат можно открыть после перезапуска контейнеров. Для разработки из `frontend/` выполните `npm ci` и `npm run dev`. Vite проксирует запросы на `127.0.0.1:8000`. Подробности и список экранов — в [frontend/README.md](frontend/README.md).
 
 ## Запуск API и пайплайна через Compose
 

@@ -2,6 +2,7 @@
 
 const RU = 'ru-RU';
 const MSK = 'Europe/Moscow';
+const UNIT_LABELS: Record<string, string> = { mm: 'мм', um: 'мкм', 'µm': 'мкм' };
 
 /** Русское число: десятичная запятая, без экспоненты. */
 export function decimal(value: number, digits: number): string {
@@ -26,7 +27,7 @@ export function formatLimits(
   upper: number | null,
   unit: string | null,
 ): string {
-  const suffix = unit ? ` ${unit}` : '';
+  const suffix = unit ? ` ${UNIT_LABELS[unit] ?? unit}` : '';
   if (lower === null && upper === null) return '—';
 
   if (lower !== null && upper !== null) {
@@ -54,10 +55,14 @@ export function text(value: string | null | undefined): string {
 }
 
 /** Вероятность на шкале 0–1: малые ненулевые значения не округляются в ноль. */
+const smallNumberFormatter = new Intl.NumberFormat(RU, { maximumSignificantDigits: 3, useGrouping: false });
+
 export function probability(value: number | null): string {
   if (value === null) return '—';
   if (value === 0) return '0,00';
-  if (Math.abs(value) < 0.01) return decimal(value, 4);
+  if (Math.abs(value) < 0.01) {
+    return smallNumberFormatter.format(value);
+  }
   if (Math.abs(value) < 0.1) return decimal(value, 3);
   return decimal(value, 2);
 }
@@ -65,7 +70,7 @@ export function probability(value: number | null): string {
 export function percent(value: number | null): string {
   if (value === null) return '—';
   if (value === 0) return '0 %';
-  if (Math.abs(value) < 0.01) return `${decimal(value * 100, 2)} %`;
+  if (Math.abs(value) < 0.01) return `${smallNumberFormatter.format(value * 100)} %`;
   return `${decimal(value * 100, 1)} %`;
 }
 
@@ -102,7 +107,7 @@ function parse(value: string | null | undefined): Date | null {
 export function dateTimeMsk(value: string | null | undefined): string {
   const date = parse(value);
   if (!date) return '—';
-  return `${dateTimeFormatter.format(date).replace(',', ',')} МСК`;
+  return `${dateTimeFormatter.format(date)} МСК`;
 }
 
 export function timeMsk(value: string | null | undefined): string {

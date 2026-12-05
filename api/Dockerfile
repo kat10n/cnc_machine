@@ -6,8 +6,8 @@ FROM node:22-slim AS web
 WORKDIR /web
 
 # Зависимости отдельным слоем: пересборка при изменении исходников быстрее.
-COPY frontend/package.json frontend/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 
 COPY frontend/ ./
 RUN npm run build

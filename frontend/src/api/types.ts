@@ -173,6 +173,7 @@ export interface RunResult {
   run: RunRecord;
   context: RunContext | null;
   job: Job | null;
+  rules?: RulesOutput | null;
   forecast: ForecastOutput | null;
   operations: OperationView[];
   documents: DocumentRef[];
@@ -198,10 +199,27 @@ export interface Comparison {
   issues: Issue[];
 }
 
+export interface Rule {
+  rule_id: string;
+  quote: string;
+  applies_to: string;
+  source: SourceRef;
+}
+
 export interface RuleQuestionAnswer {
-  rule_id?: string | null;
-  answer: string;
-  sources?: SourceRef[];
+  question: string;
+  method: 'search' | 'alice';
+  model_id: string;
+  status: 'answered' | 'no_answer' | 'unavailable' | 'invalid_response';
+  matches: Rule[];
+  note: string | null;
+}
+
+export interface RulesOutput {
+  rules: Rule[];
+  pending_rules: Rule[];
+  reference_only_rules: Rule[];
+  question_answer: RuleQuestionAnswer | null;
 }
 
 export const TERMINAL_STATUSES: readonly RunStatus[] = ['completed', 'blocked', 'needs_engineer', 'failed'];

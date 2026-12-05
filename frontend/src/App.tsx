@@ -60,7 +60,7 @@ function WaitingCard({ run }: { run: RunRecord }) {
         <div className="row" style={{ marginBottom: 16 }}>
           <StatusBadge status={run.status} />
           <span className="small muted">
-            Ожидание {duration(run.created_at, run.updated_at)} · страницу можно закрыть, задача
+            Ожидание {duration(run.created_at)} · страницу можно закрыть, задача
             продолжится на сервере
           </span>
         </div>
@@ -82,7 +82,10 @@ function Workspace() {
   const { notify } = useToast();
 
   useEffect(() => {
-    const onPop = () => setScreen(readScreenState());
+    const onPop = () => {
+      setChangeOpen(false);
+      setScreen(readScreenState());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -93,6 +96,7 @@ function Workspace() {
       // и не расходится с историей браузера при двойном рендере.
       const current = readScreenState();
       const next = { ...current, ...patch };
+      if (next.runId !== current.runId) setChangeOpen(false);
       writeScreenState(next, mode);
       setScreen(next);
     },
@@ -100,7 +104,7 @@ function Workspace() {
   );
 
   const withComparison = screen.view === 'comparison';
-  const { run, result, comparison, loading, error, offline, refresh } = useRunData(
+  const { run, result, comparison, loading, error, notFound, comparisonError, refresh } = useRunData(
     screen.runId,
     withComparison,
   );
@@ -125,23 +129,11 @@ function Workspace() {
   }, [run, screen.view]);
 
   const openRun = useCallback(
-    (runId: string) => {
+    (runId: string, opUid: string | null = null) => {
       setHistoryOpen(false);
-      navigate({ runId, view: 'route', opUid: null });
+      navigate({ runId, view: 'route', opUid });
     },
     [navigate],
-  );
-
-  const openDocument = useCallback(
-    (artifactId: string) => {
-      if (!screen.runId) return;
-      window.open(
-        `/api/v1/runs/${encodeURIComponent(screen.runId)}/artifacts/${encodeURIComponent(artifactId)}`,
-        '_blank',
-        'noopener',
-      );
-    },
-    [screen.runId],
   );
 
   const body = (() => {
@@ -171,12 +163,15 @@ function Workspace() {
         <div className="page page--narrow">
           <StateBlock
             tone="danger"
-            title="Запуск не найден"
+            title={notFound ? 'Запуск не найден' : 'Не удалось загрузить расчёт'}
             text={error}
             actions={
-              <button type="button" className="btn btn--primary" onClick={() => navigate({ runId: null, view: 'route', opUid: null })}>
-                Новый расчёт
-              </button>
+              <>
+                {!notFound ? <button type="button" className="btn btn--secondary" onClick={refresh}>Проверить снова</button> : null}
+                <button type="button" className="btn btn--primary" onClick={() => navigate({ runId: null, view: 'route', opUid: null })}>
+                  Новый расчёт
+                </button>
+              </>
             }
           />
         </div>
@@ -257,7 +252,7 @@ function Workspace() {
             </div>
           </section>
 
-          {offline && error ? <OfflineBar message={error} onRetry={refresh} /> : null}
+          {error ? <OfflineBar message={error} onRetry={refresh} /> : null}
 
           <nav className="tabs" role="tablist" aria-label="Разделы результата">
             {tabs.map((tab) => (
@@ -404,7 +399,6 @@ function Workspace() {
                   runId={run.run_id}
                   view={selected}
                   issues={result?.issues ?? []}
-                  onOpenDocument={openDocument}
                 />
               </div>
             </div>
@@ -426,15 +420,12 @@ function Workspace() {
                 comparison={comparison}
                 runId={run.run_id}
                 onOpenRun={openRun}
-                onSelectOperation={(opUid) => {
-                  navigate({ view: 'route', opUid }, 'push');
-                }}
               />
             ) : (
               <StateBlock
                 title={loading ? 'Сравнение загружается' : 'Сравнение недоступно'}
                 text={
-                  error ??
+                  comparisonError ?? error ??
                   'Для этого запуска нет родительской версии либо дочерний расчёт ещё не завершён.'
                 }
                 actions={
@@ -452,7 +443,9 @@ function Workspace() {
             )
           ) : null}
 
-          {screen.view === 'rules' ? <RulesView runId={run.run_id} /> : null}
+          {screen.view === 'rules' && result?.context ? (
+            <RulesView key={run.run_id} runId={run.run_id} rules={result.rules} />
+          ) : null}
 
           <footer className="row small muted" style={{ paddingTop: 8 }}>
             <span>
@@ -475,6 +468,7 @@ function Workspace() {
 
         {changeOpen ? (
           <ChangeDialog
+            key={run.run_id}
             parent={run}
             onClose={() => setChangeOpen(false)}
             onCreated={(child) => {

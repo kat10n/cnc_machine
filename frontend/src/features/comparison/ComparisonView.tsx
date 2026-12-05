@@ -1,4 +1,6 @@
-import type { Comparison, Issue, OperationChange, RunStatus } from '../../api/types';
+import type { Comparison, Issue, OperationChange, OperationView, RunStatus } from '../../api/types';
+import { artifactUrl } from '../../api/client';
+import { DOCUMENT_SHORT } from '../../lib/documents';
 import { shortId, text } from '../../lib/format';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SourceLink } from '../../components/SourceLink';
@@ -8,8 +10,7 @@ import { IconAlert, IconArrowRight, IconCheck } from '../../components/Icons';
 interface Props {
   comparison: Comparison;
   runId: string;
-  onOpenRun: (runId: string) => void;
-  onSelectOperation: (opUid: string) => void;
+  onOpenRun: (runId: string, opUid?: string) => void;
 }
 
 function stationOf(change: OperationChange): { before: string | null; after: string | null } {
@@ -37,9 +38,9 @@ function Availability({ changes }: { changes: Record<string, boolean> }) {
         <span
           key={machine}
           className={`badge ${available ? 'badge--ok' : 'badge--danger'}`}
-          title={available ? 'Доступен по A05' : 'Исключён изменением цеха'}
+          title={available ? 'Исключение снято. Доступность определяется по A05.' : 'Исключён изменением цеха'}
         >
-          {machine}: {available ? 'доступен' : 'исключён'}
+          {machine}: {available ? 'по справочнику' : 'исключён'}
         </span>
       ))}
     </span>
@@ -111,7 +112,7 @@ function statusExplainer(
       <StateBlock
         tone="warn"
         title="Требуется решение технолога"
-        text="Расчёт остановлен на спорном назначении или источнике. Посмотрите замечание и связанный файл, затем измените вход или подтвердите решение."
+        text="Посмотрите замечание и связанный источник. После сверки загрузите исправленные данные."
         code={issues[0]?.code ?? null}
       />
     );
@@ -133,7 +134,29 @@ function statusExplainer(
   return null;
 }
 
-export function ComparisonView({ comparison, runId, onOpenRun, onSelectOperation }: Props) {
+function VersionDocuments({ runId, view, label }: {
+  runId: string;
+  view: OperationView | null;
+  label: string;
+}) {
+  if (!view?.documents.length) return null;
+  return (
+    <div className="row">
+      {view.documents.map((doc) => (
+        <a
+          key={doc.artifact_id}
+          className="btn btn--quiet"
+          href={artifactUrl(runId, doc.artifact_id)}
+          title={doc.artifact_id}
+        >
+          {label} · {DOCUMENT_SHORT[doc.kind]} {doc.operation_numbers.join(', ')}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function ComparisonView({ comparison, runId, onOpenRun }: Props) {
   const { before_run_id, after_run_id, before_status, after_status, issues } = comparison;
 
   const explainer = statusExplainer(after_status, before_run_id, onOpenRun, issues);
@@ -148,11 +171,22 @@ export function ComparisonView({ comparison, runId, onOpenRun, onSelectOperation
       <div className="stack">
         <div className="card">
           <div className="card__body">
-            <EmptyState
-              title="В маршруте изменений нет"
-              text="Все операции сохранили рабочее место, установ и контроль. Переданное изменение доступности показано отдельно."
-              action={<Availability changes={comparison.availability_changes} />}
-            />
+            {before_status === 'completed' && after_status === 'completed' ? (
+              <EmptyState
+                title="В маршруте изменений нет"
+                text="Все операции сохранили рабочее место, установ и контроль."
+                action={<Availability changes={comparison.availability_changes} />}
+              />
+            ) : (
+              <div className="row">
+                <span>Изменение доступности</span>
+                <Availability changes={comparison.availability_changes} />
+                <StatusBadge status={before_status} />
+                <IconArrowRight size={14} />
+                <StatusBadge status={after_status} />
+                {before_status !== 'completed' ? <span>Исходный маршрут не был согласован.</span> : null}
+              </div>
+            )}
           </div>
         </div>
         {explainer}
@@ -247,13 +281,21 @@ export function ComparisonView({ comparison, runId, onOpenRun, onSelectOperation
                   change.after?.operation.operation_code ??
                   change.before?.operation.operation_code ??
                   '—';
-                const docs = change.after?.documents ?? change.before?.documents ?? [];
+                const source = change.after?.operation.candidates.find(
+                  (candidate) => candidate.workstation_id === before && candidate.status === 'rejected',
+                )?.source;
                 const kindLabel =
                   change.kind === 'added' ? 'Добавлено' : change.kind === 'removed' ? 'Удалено' : 'Изменено';
                 return (
                   <tr key={change.op_uid}>
                     <td>
-                      <div className="cell-num">{number}</div>
+                      <button
+                        type="button"
+                        className="btn btn--quiet cell-num"
+                        onClick={() => onOpenRun(change.after ? after_run_id : before_run_id, change.op_uid)}
+                      >
+                        {number}
+                      </button>
                       <div className="cell-code">{code}</div>
                       <span className={`diff-kind diff-kind--${change.kind}`}>{kindLabel}</span>
                     </td>
@@ -275,19 +317,13 @@ export function ComparisonView({ comparison, runId, onOpenRun, onSelectOperation
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td className="small">{change.reason}</td>
+                    <td className="small">
+                      <div>{change.reason}</div>
+                      {source ? <SourceLink runId={after_run_id} source={source} /> : null}
+                    </td>
                     <td>
-                      {docs.length ? (
-                        <button
-                          type="button"
-                          className="btn btn--quiet"
-                          onClick={() => onSelectOperation(change.op_uid)}
-                        >
-                          Открыть
-                        </button>
-                      ) : (
-                        <span className="muted">—</span>
-                      )}
+                      <VersionDocuments runId={before_run_id} view={change.before} label="Было" />
+                      <VersionDocuments runId={after_run_id} view={change.after} label="Стало" />
                     </td>
                   </tr>
                 );

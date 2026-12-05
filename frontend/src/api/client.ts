@@ -13,7 +13,7 @@ import type {
   RunMode,
   RunRecord,
   RunResult,
-  RuleQuestionAnswer,
+  RulesOutput,
 } from './types';
 
 export const MAX_BUNDLE_BYTES = 32 * 1024 * 1024; // 32 МиБ
@@ -214,7 +214,7 @@ export const api = {
     runId: string,
     body: { question: string; method: 'search' | 'alice' },
     signal?: AbortSignal,
-  ): Promise<RuleQuestionAnswer> {
+  ): Promise<RulesOutput> {
     return request(
       `${API_PREFIX}/${encodeURIComponent(runId)}/rule-questions`,
       {

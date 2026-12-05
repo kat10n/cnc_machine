@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, errorText, isAbort } from '../api/client';
+import { api, ApiError, errorText, isAbort, NetworkError } from '../api/client';
 import { isTerminal, type Comparison, type RunRecord, type RunResult } from '../api/types';
 
 /** Пауза опроса: 1,8 с соответствует спокойному обновлению статуса из брифа. */
@@ -12,8 +12,8 @@ export interface RunDataState {
   comparison: Comparison | null;
   loading: boolean;
   error: string | null;
-  offline: boolean;
-  updatedAt: number | null;
+  notFound: boolean;
+  comparisonError: string | null;
   refresh: () => void;
 }
 
@@ -27,20 +27,19 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [offline, setOffline] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [comparisonError, setComparisonError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
   const activeId = useRef<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
   useEffect(() => {
     const isNewRun = activeId.current !== runId;
     activeId.current = runId;
-    abortRef.current?.abort();
-    abortRef.current = null;
+    setComparisonError(null);
+    setNotFound(false);
 
     // Ручное «Обновить» не должно размонтировать экран: сбрасываем данные
     // только при смене запуска, а не при повторном чтении того же UUID.
@@ -49,7 +48,6 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
       setResult(null);
       setComparison(null);
       setError(null);
-      setOffline(false);
     }
 
     if (!runId) {
@@ -60,10 +58,9 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
     let cancelled = false;
     let timer: number | undefined;
     let delay = POLL_INTERVAL_MS;
-    let attempt = 0;
+    let consecutiveFailures = 0;
 
     const controller = new AbortController();
-    abortRef.current = controller;
     setLoading(true);
 
     const schedule = (ms: number) => {
@@ -72,14 +69,11 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
 
     const loop = async () => {
       if (cancelled || activeId.current !== runId) return;
-      attempt += 1;
       try {
         const current = await api.getRun(runId, controller.signal);
         if (cancelled || activeId.current !== runId) return;
 
         setRun(current);
-        setOffline(false);
-        delay = POLL_INTERVAL_MS;
 
         if (isTerminal(current.status)) {
           if (current.status !== 'failed') {
@@ -90,7 +84,7 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
             setResult(null);
           }
 
-          if (withComparison && current.parent_run_id) {
+          if (withComparison && current.parent_run_id && current.status !== 'failed') {
             try {
               const diff = await api.getComparison(runId, controller.signal);
               if (!cancelled && activeId.current === runId) setComparison(diff);
@@ -98,30 +92,34 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
               if (!isAbort(comparisonError) && !cancelled) {
                 // Сравнение недоступно отдельно от статуса: показываем причину в блоке сравнения.
                 setComparison(null);
-                setError(errorText(comparisonError));
+                setComparisonError(errorText(comparisonError));
               }
             }
           }
 
-          setUpdatedAt(Date.now());
           setLoading(false);
           setError(null);
           return;
         }
 
-        setUpdatedAt(Date.now());
+        consecutiveFailures = 0;
+        delay = POLL_INTERVAL_MS;
         setLoading(false);
         setError(null);
         schedule(POLL_INTERVAL_MS);
       } catch (requestError) {
         if (cancelled || isAbort(requestError)) return;
         const message = errorText(requestError);
-        setOffline(true);
+        const status = requestError instanceof ApiError ? requestError.status : undefined;
+        setNotFound(status === 404);
         setError(message);
         setLoading(false);
         delay = Math.min(MAX_BACKOFF_MS, delay * 1.6);
-        // Ограниченные попытки: после пяти неудач остаётся ручное «Проверить снова».
-        if (attempt < 5) schedule(delay);
+        consecutiveFailures += 1;
+        const retryable = requestError instanceof NetworkError ||
+          (status !== undefined && status >= 500) ||
+          (requestError instanceof ApiError && requestError.code === 'RESULT_NOT_READY');
+        if (retryable && consecutiveFailures < 5) schedule(delay);
       }
     };
 
@@ -134,5 +132,15 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
     };
   }, [runId, withComparison, tick]);
 
-  return { run, result, comparison, loading, error, offline, updatedAt, refresh };
+  const showingCurrent = activeId.current === runId;
+  return {
+    run: run?.run_id === runId ? run : null,
+    result: result?.run.run_id === runId ? result : null,
+    comparison: comparison?.after_run_id === runId ? comparison : null,
+    loading: !showingCurrent || loading,
+    error: showingCurrent ? error : null,
+    notFound: showingCurrent && notFound,
+    comparisonError: showingCurrent ? comparisonError : null,
+    refresh,
+  };
 }

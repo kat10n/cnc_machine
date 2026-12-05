@@ -1,36 +1,64 @@
-import { useCallback, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorCode, errorText, isAbort } from '../../api/client';
+import type { Rule, RuleQuestionAnswer, RulesOutput } from '../../api/types';
+import { SourceLink } from '../../components/SourceLink';
+import { StateBlock } from '../../components/States';
 
-/** Вкладка «Правила» — вторичный поиск по нормативным правилам агента 1. */
-export function RulesView({ runId }: { runId: string }) {
+function Clauses({ runId, rules }: { runId: string; rules: Rule[] }) {
+  return (
+    <div className="stack">
+      {rules.map((rule) => (
+        <div className="rationale" key={rule.rule_id}>
+          <div className="row">
+            <strong>{rule.rule_id}</strong>
+            <SourceLink runId={runId} source={rule.source} />
+          </div>
+          <p>{rule.quote}</p>
+          <p className="small muted">{rule.applies_to}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput | null }) {
   const [question, setQuestion] = useState('');
   const [method, setMethod] = useState<'search' | 'alice'>('search');
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<RuleQuestionAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ code: string | null; text: string } | null>(null);
 
-  const ask = useCallback(async () => {
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const ask = async () => {
     const trimmed = question.trim();
-    if (!trimmed || trimmed.length > 2000) return;
+    if (!trimmed || trimmed.length > 2000 || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
     setLoading(true);
     setError(null);
+    setAnswer(null);
     try {
-      const response = await api.askRuleQuestion(runId, { question: trimmed, method });
-      setAnswer(response.answer ?? 'Ответ без текста.');
+      const { question_answer: result } = await api.askRuleQuestion(
+        runId, { question: trimmed, method }, request.signal,
+      );
+      if (result) setAnswer(result);
+      else setError({ code: null, text: 'Сервер не вернул результат поиска.' });
     } catch (askError) {
       if (isAbort(askError)) return;
       setError({ code: errorCode(askError), text: errorText(askError) });
     } finally {
+      pending.current = null;
       setLoading(false);
     }
-  }, [question, method, runId]);
+  };
 
   return (
     <div className="card">
       <div className="card__head">
         <div>
-          <div className="eyebrow">Вторичный экран</div>
-          <h2 className="card__title" style={{ marginTop: 4 }}>
+          <h2 className="card__title">
             Правила и основания
           </h2>
         </div>
@@ -50,7 +78,7 @@ export function RulesView({ runId }: { runId: string }) {
             style={{ height: 90, padding: 12, resize: 'vertical' }}
             value={question}
             maxLength={2000}
-            placeholder="Например: какой допуск на диаметр отверстия H04?"
+            placeholder="Например, в каком порядке проверяется доступность станков?"
             onChange={(event) => setQuestion(event.target.value)}
           />
           <span className="field__hint">{question.length} / 2000</span>
@@ -93,10 +121,24 @@ export function RulesView({ runId }: { runId: string }) {
           </div>
         ) : null}
 
-        {answer ? (
-          <div className="rationale" style={{ whiteSpace: 'pre-wrap' }}>
-            {answer}
-          </div>
+        {answer?.status === 'answered' ? <Clauses runId={runId} rules={answer.matches} /> : null}
+        {answer && answer.status !== 'answered' ? (
+          <StateBlock
+            title={answer.status === 'no_answer' ? 'Подходящие пункты не найдены' : 'Поиск недоступен'}
+            text={answer.note}
+          />
+        ) : null}
+        {rules?.rules.length ? (
+          <details>
+            <summary>Правила, принятые в расчёте ({rules.rules.length})</summary>
+            <Clauses runId={runId} rules={rules.rules} />
+          </details>
+        ) : null}
+        {rules?.pending_rules.length ? (
+          <details>
+            <summary>Требуют инженерной сверки ({rules.pending_rules.length})</summary>
+            <Clauses runId={runId} rules={rules.pending_rules} />
+          </details>
         ) : null}
       </div>
     </div>

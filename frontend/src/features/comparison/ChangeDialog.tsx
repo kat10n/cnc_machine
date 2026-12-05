@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { api, MAX_CHANGE_BYTES, errorCode, errorText, newIdempotencyKey } from '../../api/client';
+import { useEffect, useRef, useState } from 'react';
+import { api, MAX_CHANGE_BYTES, errorCode, errorText, isAbort, newIdempotencyKey } from '../../api/client';
 import type { RunRecord } from '../../api/types';
 import { fileSize } from '../../lib/format';
 import { IconClose, IconUpload } from '../../components/Icons';
@@ -21,6 +21,8 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<{ code: string | null; text: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
   const fileError = (() => {
     if (!change) return null;
@@ -30,15 +32,19 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
   })();
 
   const submit = async () => {
-    if (!change || fileError || submitting) return;
+    if (!change || fileError || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
     setSubmitting(true);
     setError(null);
     try {
-      const child = await api.recalculate(parent.run_id, { change, idempotencyKey: key });
-      onCreated(child);
+      const child = await api.recalculate(parent.run_id, { change, idempotencyKey: key, signal: request.signal });
+      if (!request.signal.aborted) onCreated(child);
     } catch (submitError) {
+      if (isAbort(submitError)) return;
       setError({ code: errorCode(submitError), text: errorText(submitError) });
     } finally {
+      pending.current = null;
       setSubmitting(false);
     }
   };
@@ -57,7 +63,10 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
         placeItems: 'center',
         padding: 16,
       }}
-      onClick={onClose}
+      onClick={() => { if (!pending.current) onClose(); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !pending.current) onClose();
+      }}
     >
       <form
         className="form-card"
@@ -78,6 +87,7 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
               type="button"
               className="btn btn--quiet"
               onClick={onClose}
+              disabled={submitting}
               aria-label="Закрыть"
             >
               <IconClose size={16} />
@@ -101,23 +111,26 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
           </div>
           <input
             ref={inputRef}
+            id="change-file"
+            aria-label="CSV изменения доступности"
             type="file"
             accept=".csv,text/csv"
             className="sr-only"
+            disabled={submitting}
             onChange={(event) => {
               setChange(event.target.files?.item(0) ?? null);
               setKey(newIdempotencyKey());
               setError(null);
             }}
           />
-          <button type="button" className="btn btn--secondary" onClick={() => inputRef.current?.click()}>
+          <button type="button" className="btn btn--secondary" autoFocus disabled={submitting} onClick={() => inputRef.current?.click()}>
             Выбрать
           </button>
         </div>
 
         <p className="small muted">
           {fileError ??
-            'Файл жюри передаётся как есть, без правки содержания. `yes` снимает предыдущее исключение.'}
+            'Загрузите выданный CSV. Значение yes снимает предыдущее исключение станка.'}
         </p>
 
         {error ? <StateBlock tone="danger" title="Пересчёт не запущен" code={error.code} text={error.text} /> : null}
@@ -126,7 +139,7 @@ export function ChangeDialog({ parent, onCreated, onClose }: Props) {
           <button className="btn btn--primary" type="submit" disabled={!change || Boolean(fileError) || submitting}>
             {submitting ? 'Отправляем…' : 'Рассчитать заново'}
           </button>
-          <button type="button" className="btn btn--ghost" onClick={onClose}>
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={submitting}>
             Отмена
           </button>
         </div>
