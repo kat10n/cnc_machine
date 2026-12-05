@@ -37,7 +37,7 @@ class RunResult(BaseModel):
 
 class RuleQuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
-    method: c.RuleQuestionMethod = "search"
+    method: Literal["search"] = "search"
 
 
 class DocumentQuestionRequest(BaseModel):
@@ -193,7 +193,6 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         files = RunFiles(store.input_root(job), manifest, folder)
         return agents.bind(files).rules(rules_input)
 
-    @app.post(prefix + "/{run_id}/document-questions")
     def ask_document_question(run_id: UUID, payload: DocumentQuestionRequest, request: Request):
         store = request.app.state.store
         job = _job(store, run_id)
@@ -220,6 +219,9 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         except _question_models.SelectionError as exc:
             _fail(503, "MODEL_ERROR", str(exc))
         return {**result, "note": document_questions.NO_ANSWER if not result["evidence"] else None}
+
+    if os.environ.get("CNC_LOCAL_MODEL"):
+        app.post(prefix + "/{run_id}/document-questions")(ask_document_question)
 
     @app.post(prefix + "/{run_id}/recalculations", status_code=202, response_model=RunRecord)
     def recalculate(run_id: UUID, request: Request, response: Response, change: Annotated[UploadFile, File()],

@@ -212,7 +212,7 @@ export const api = {
 
   askRuleQuestion(
     runId: string,
-    body: { question: string; method: 'search' | 'local' | 'alice' },
+    question: string,
     signal?: AbortSignal,
   ): Promise<RulesOutput> {
     return request(
@@ -220,7 +220,7 @@ export const api = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ question, method: 'search' }),
       },
       { signal },
     );

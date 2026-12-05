@@ -23,7 +23,6 @@ function Clauses({ runId, rules }: { runId: string; rules: Rule[] }) {
 
 export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput | null }) {
   const [question, setQuestion] = useState('');
-  const [method, setMethod] = useState<'search' | 'local'>('search');
   const [answer, setAnswer] = useState<RuleQuestionAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ code: string | null; text: string } | null>(null);
@@ -41,7 +40,7 @@ export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput
     setAnswer(null);
     try {
       const { question_answer: result } = await api.askRuleQuestion(
-        runId, { question: trimmed, method }, request.signal,
+        runId, trimmed, request.signal,
       );
       if (result) setAnswer(result);
       else setError({ code: null, text: 'Сервер не вернул результат поиска.' });
@@ -65,11 +64,11 @@ export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput
       </div>
       <div className="card__body stack">
         <p className="small muted">
-          Задайте вопрос по правилам цеха из файла A04.
+          Поиск по словам в документе A04. Откройте источник, чтобы сверить найденный пункт.
         </p>
         <div className="field">
           <label className="field__label" htmlFor="rule-question">
-            Вопрос
+            Слова для поиска
           </label>
           <textarea
             id="rule-question"
@@ -77,37 +76,19 @@ export function RulesView({ runId, rules }: { runId: string; rules?: RulesOutput
             style={{ height: 90, padding: 12, resize: 'vertical' }}
             value={question}
             maxLength={2000}
-            placeholder="Например, в каком порядке проверяется доступность станков?"
+            placeholder="Например, доступность станка"
             onChange={(event) => setQuestion(event.target.value)}
           />
           <span className="field__hint">{question.length} / 2000</span>
         </div>
         <div className="row">
-          <div className="segmented" role="group" aria-label="Метод поиска">
-            <button
-              type="button"
-              className="segmented__item"
-              aria-pressed={method === 'search'}
-              onClick={() => setMethod('search')}
-            >
-              Поиск
-            </button>
-            <button
-              type="button"
-              className="segmented__item"
-              aria-pressed={method === 'local'}
-              onClick={() => setMethod('local')}
-            >
-              Модель на сервере
-            </button>
-          </div>
           <button
             type="button"
             className="btn btn--primary"
             disabled={!question.trim() || loading}
             onClick={() => void ask()}
           >
-            {loading ? 'Ищем…' : 'Спросить'}
+            {loading ? 'Ищем…' : 'Найти пункты'}
           </button>
         </div>
 
