@@ -58,14 +58,18 @@ def _number(value: str | None) -> float | None:
     return number
 
 
-def read_readings(data: bytes, source: str, as_of: datetime) -> dict[str, list[Reading]]:
+def read_readings(data: bytes, source: str, as_of: datetime | None, *,
+                  all_machines: bool = False) -> dict[str, list[Reading]]:
     rows = _rows(data, source, {"machine_id", "timestamp", "state", *PHYSICAL})
     by_machine: dict[str, dict[datetime, Reading]] = {machine: {} for machine in MACHINES}
     for row in rows:
         try:
             time = parse_time(row["timestamp"])
-            if time > as_of or (machine := row["machine_id"]) not in by_machine:
+            machine = row["machine_id"]
+            if (as_of is not None and time > as_of) or (not all_machines and machine not in by_machine):
                 continue
+            if not machine:
+                raise ValueError("Отсутствует идентификатор станка.")
             state = row["state"]
             if state not in {"RUN", "IDLE", "FAILURE", "PLANNED_MAINT", "OTHER_STOP"}:
                 raise ValueError(f"Неизвестное состояние {state!r}.")
@@ -77,7 +81,7 @@ def read_readings(data: bytes, source: str, as_of: datetime) -> dict[str, list[R
                 if value is not None and value < 0:
                     raise ValueError("Нагрузка, вибрация, предупреждения и наработка неотрицательны.")
             reading = Reading(machine, time, state, operating_hours, measurements, warnings)
-            if by_machine[machine].setdefault(time, reading) != reading:
+            if by_machine.setdefault(machine, {}).setdefault(time, reading) != reading:
                 raise ValueError(f"Для {machine} есть разные показания на один момент.")
         except ValueError as exc:
             raise ValueError(f"{source}, строка {rows.line_num}. {exc}") from exc
@@ -85,20 +89,24 @@ def read_readings(data: bytes, source: str, as_of: datetime) -> dict[str, list[R
             for name, items in by_machine.items()}
 
 
-def read_failures(data: bytes, source: str, as_of: datetime) -> dict[str, list[Failure]]:
+def read_failures(data: bytes, source: str, as_of: datetime, *,
+                  all_machines: bool = False) -> dict[str, list[Failure]]:
     rows = _rows(data, source, {"event_id", "machine_id", "started_at", "ended_at", "event_type"})
     result: dict[str, list[Failure]] = {machine: [] for machine in MACHINES}
     for row in rows:
-        if row["event_type"] != "FAILURE" or (machine := row["machine_id"]) not in result:
+        machine = row["machine_id"]
+        if row["event_type"] != "FAILURE" or (not all_machines and machine not in result):
             continue
         try:
+            if not machine:
+                raise ValueError("Отсутствует идентификатор станка.")
             start = parse_time(row["started_at"])
             if start > as_of:
                 continue
             end = parse_time(row["ended_at"]) if row["ended_at"] else None
             if end is not None and end <= start:
                 raise ValueError("Окончание отказа должно быть позже начала.")
-            result[machine].append(Failure(row["event_id"], machine, start, end))
+            result.setdefault(machine, []).append(Failure(row["event_id"], machine, start, end))
         except ValueError as exc:
             raise ValueError(f"{source}, строка {rows.line_num}. {exc}") from exc
     return result

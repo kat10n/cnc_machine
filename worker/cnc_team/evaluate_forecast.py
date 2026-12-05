@@ -13,15 +13,6 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 import warnings
 
-import numpy as np
-from sklearn.exceptions import ConvergenceWarning
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.neural_network import MLPClassifier
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
-from threadpoolctl import threadpool_limits
-
 from .agents import forecast
 from .agents._forecast_data import CADENCE, HORIZON, WARNING, parse_time, read_failures, read_readings
 from .contracts import ForecastInput, RunContext
@@ -32,6 +23,7 @@ from .runtime import RunFiles
 MODES = {"RUN", "IDLE"}
 SEEDS = (7, 19, 42, 73, 101)
 FAMILIES = ("current", "delta3", "delta6", "delta3_6", "persistence")
+BOOST_DEPTHS = (1, 2, 3, 4, 5)
 
 
 def examples(history, failures):
@@ -142,22 +134,26 @@ def heavy_load(history, failures, start, end):
     return altered, changed
 
 
-def summarize(keys, labels, scores):
+def summarize(keys, labels, scores, *, threshold=0.5):
     leads = {}
+    failures = set()
     alerts = {}
     tp = fp = fn = 0
     available = 0
     unavailable_positive = 0
-    for (machine, time), event, score in zip(keys, labels, scores, strict=True):
+    for (machine, time), label, score in zip(keys, labels, scores, strict=True):
+        events = label if isinstance(label, tuple) else (label,) if label is not None else ()
+        failures.update(event.id for event in events)
+        positive = bool(events)
         available += score is not None
-        unavailable_positive += score is None and event is not None
-        alert = score is not None and score >= 0.5
-        tp += alert and event is not None
-        fp += alert and event is None
-        fn += not alert and event is not None
+        unavailable_positive += score is None and positive
+        alert = score is not None and score >= threshold
+        tp += alert and positive
+        fp += alert and not positive
+        fn += not alert and positive
         if alert:
-            alerts.setdefault(machine, []).append((time, event is not None))
-            if event is not None:
+            alerts.setdefault(machine, []).append((time, positive))
+            for event in events:
                 lead = (event.start - time) / timedelta(hours=1)
                 leads[event.id] = max(leads.get(event.id, 0), lead)
     false_series = 0
@@ -177,7 +173,7 @@ def summarize(keys, labels, scores):
         "false_series": false_series, "lead_hours": leads, "available_points": available,
         "eligible_points": len(keys), "coverage": available / len(keys) if keys else None,
         "detected_failures": len(leads),
-        "failures": len({event.id for event in labels if event is not None}),
+        "failures": len(failures),
     }
 
 
@@ -189,7 +185,8 @@ def _csv_snapshot(columns, rows):
     return stream.getvalue().encode("utf-8")
 
 
-def replay_runtime(manifest, history_bytes, events_bytes, keys, labels):
+def replay_runtime(manifest, history_bytes, events_bytes, keys, labels, *,
+                   scenarios=("observed", "no_warning_count", "stale_6h"), predict=forecast.run):
     """Прогон той же когорты через интерфейс поставленного агента без переобучения."""
     if not keys:
         return {}
@@ -208,7 +205,7 @@ def replay_runtime(manifest, history_bytes, events_bytes, keys, labels):
         root = Path(target)
         (root / "A09.csv").write_bytes(events_bytes)
         event_file = ManifestFile(path="A09.csv", sha256=sha256(events_bytes).hexdigest())
-        for scenario in ("observed", "no_warning_count", "stale_6h"):
+        for scenario in scenarios:
             scores = {}
             statuses = defaultdict(int)
             for moment, machines in sorted(by_time.items()):
@@ -225,27 +222,70 @@ def replay_runtime(manifest, history_bytes, events_bytes, keys, labels):
                 context = RunContext(run_id=uuid4(), part_id=manifest.part_id, revision="forecast-replay",
                                      as_of=moment, dataset_version=version)
                 request = ForecastInput(context=context, history_file="A08", events_file="A09")
-                output = forecast.run(request, files=RunFiles(root, snapshot, root))
+                output = predict(request, files=RunFiles(root, snapshot, root))
                 for risk in output.risks:
                     if risk.machine_id in machines:
                         scores[risk.machine_id, moment] = risk.probability
                         statuses[risk.status] += 1
-            result[scenario] = summarize(keys, labels, [scores[key] for key in keys])
+            result[scenario] = summarize(keys, labels, [scores[key] for key in keys],
+                                         threshold=output.alert_threshold)
             result[scenario]["statuses"] = dict(statuses)
     return result
 
 
 def factories():
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.neural_network import MLPClassifier
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
     for family in FAMILIES:
         yield "logit", family, None, make_pipeline(StandardScaler(), LogisticRegression(C=1))
-        yield "hgb", family, None, HistGradientBoostingClassifier(
-            max_depth=2, max_iter=50, min_samples_leaf=20, early_stopping=False)
+        yield "hgb", family, None, _boosting(depth=2)
         for seed in SEEDS:
             yield "mlp", family, seed, make_pipeline(StandardScaler(), MLPClassifier(
                 hidden_layer_sizes=(8,), solver="lbfgs", alpha=1, random_state=seed, max_iter=1000))
+    for depth in BOOST_DEPTHS:
+        if depth != 2:
+            yield f"hgb_depth_{depth}", "current", None, _boosting(depth=depth)
+
+
+def _boosting(depth):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    return HistGradientBoostingClassifier(
+        max_depth=depth, max_iter=50, min_samples_leaf=20, early_stopping=False)
+
+
+def temperature_vibration_lags(history):
+    import numpy as np
+
+    """Описательная связь приращений на наблюдаемой трёхчасовой сетке."""
+    changes = {}
+    for machine, rows in history.items():
+        for before, after in zip(rows, rows[1:]):
+            if (after.time - before.time == CADENCE and before.state == after.state
+                    and after.state in MODES and None not in (*before.measurements, *after.measurements)):
+                _, temp_before, vib_before = before.measurements
+                _, temp_after, vib_after = after.measurements
+                changes[machine, after.time, after.state] = (temp_after - temp_before, vib_after - vib_before)
+    result = {}
+    for steps in range(-4, 5):
+        pairs = [(temp, changes[machine, time + steps * CADENCE, state][1])
+                 for (machine, time, state), (temp, _) in changes.items()
+                 if (machine, time + steps * CADENCE, state) in changes]
+        correlation = float(np.corrcoef(np.array(pairs).T)[0, 1]) if len(pairs) > 1 else None
+        result[str(3 * steps)] = {
+            "paired_changes": len(pairs),
+            "pearson": correlation if correlation is None or np.isfinite(correlation) else None,
+        }
+    return result
 
 
 def experiment(root: Path, part: str):
+    import numpy as np
+    from sklearn.exceptions import ConvergenceWarning
+
     manifest = build_manifest(root, part_id=part)
     as_of = manifest.as_of
     history_bytes = read_verified(root, manifest, "A08")
@@ -253,7 +293,8 @@ def experiment(root: Path, part: str):
     history = read_readings(history_bytes, "A08", as_of)
     failures = read_failures(events_bytes, "A09", as_of)
     labels = examples(history, failures)
-    report = {"dataset_version": manifest.dataset_version, "splits": {}}
+    report = {"dataset_version": manifest.dataset_version, "splits": {},
+              "temperature_vibration_lags_hours": temperature_vibration_lags(history)}
     for name, first, last in [
         ("early1", "2026-10-19T00:00:00+03:00", "2026-10-29T00:00:00+03:00"),
         ("early2", "2026-10-29T00:00:00+03:00", "2026-11-08T00:00:00+03:00"),
@@ -309,6 +350,8 @@ def experiment(root: Path, part: str):
 
 
 def main():
+    from threadpoolctl import threadpool_limits
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--part", default="NP-04")

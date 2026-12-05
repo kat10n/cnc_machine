@@ -52,6 +52,38 @@ class APIContractTests(unittest.TestCase):
             self.assertFalse(any(Path(tmp).rglob("escaped.txt")))
 
     @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA"), "Нужен ZIP NP-04 из комплекта участника")
+    def test_live_forecast_uses_packaged_cascade_in_route_and_summary(self):
+        archive = Path(os.environ["CNC_TEAM_DATA"]).read_bytes()
+        with TemporaryDirectory() as tmp, TestClient(create_app(Path(tmp))) as client:
+            response = client.post(PREFIX, data={"part_id": "NP-04", "revision": "cascade-v2"},
+                                   files={"bundle": ("NP-04.zip", archive)})
+            self.assertEqual(202, response.status_code, response.text)
+            self.assertTrue(process_next(RunStore(Path(tmp)), FIXTURE))
+
+            url = response.headers["location"]
+            result = client.get(url + "/result").json()
+            self.assertEqual("completed", result["run"]["status"], result)
+            self.assertEqual("live", result["run"]["mode"])
+            forecast = result["forecast"]
+            self.assertIn("Каскад времени до отказа v2, бустинг на двух этапах", forecast["model_version"])
+            self.assertEqual(24, forecast["horizon_hours"])
+            self.assertEqual(0.3, forecast["alert_threshold"])
+            self.assertIn("expected_hours_capped_72h", forecast["feature_names"])
+            risks = {row["machine_id"]: row["probability"] for row in forecast["risks"]}
+
+            candidates = [candidate for row in result["operations"] for candidate in row["operation"]["candidates"]
+                          if candidate["risk"] is not None]
+            self.assertTrue(candidates)
+            for candidate in candidates:
+                self.assertEqual(risks[candidate["workstation_id"]], candidate["risk"])
+            summary = next(doc for doc in result["documents"] if doc["kind"] == "risk_summary")
+            artifact = client.get(url + "/artifacts/" + summary["artifact_id"])
+            self.assertEqual(200, artifact.status_code)
+            document = Document(BytesIO(artifact.content))
+            self.assertTrue(any(forecast["model_version"] in paragraph.text for paragraph in document.paragraphs))
+            self.assertTrue(any("72 ч" in cell.text for row in document.tables[0].rows for cell in row.cells))
+
+    @unittest.skipUnless(os.environ.get("CNC_TEAM_DATA"), "Нужен ZIP NP-04 из комплекта участника")
     def test_real_step_word_and_recalculation_survive_api_restart(self):
         archive = Path(os.environ["CNC_TEAM_DATA"]).read_bytes()
         change = b"machine_id,available,scenario,note\nM01,no,REPLAY,Test\n"

@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
+from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
-from cnc_team.agents.forecast import run
+from cnc_team.agents.forecast import BoostedSurvival, ModelArtifact, _load_model, run
 from cnc_team.contracts import ForecastInput, RunContext
 from cnc_team.intake import build_manifest
 from cnc_team.runtime import RunFiles, initial_requests
@@ -47,9 +49,14 @@ class ForecastTest(unittest.TestCase):
         updated, result = self.predict(self.now, history, observations=control)
         self.assertIsInstance(updated, ForecastInput)
         self.assertEqual(updated.observations_file, "A10_01")
+        self.assertIn("Каскад времени до отказа v2, бустинг на двух этапах", result.model_version)
+        artifact, _ = _load_model()
+        self.assertIsInstance(artifact.primary.survival, BoostedSurvival)
+        self.assertIsInstance(artifact.physical_only.survival, BoostedSurvival)
         self.assertEqual([r.status for r in result.risks], ["estimated", "estimated", "insufficient_data"])
         self.assertIn("без счётчика", result.risks[1].reason)
-        self.assertNotEqual(result.risks[0].probability, result.risks[1].probability)
+        self.assertEqual(result.risks[0].probability, artifact.primary.predict((55, 76, 6.2, 4))[0])
+        self.assertEqual(result.risks[1].probability, artifact.physical_only.predict((55, 76, 6.2))[0])
         self.assertIsNone(result.risks[2].probability)
         self.assertTrue(any("108 ч" in note for note in result.data_notes))
         self.assertTrue(any("уменьшилась" in note for note in result.data_notes))
@@ -63,6 +70,18 @@ class ForecastTest(unittest.TestCase):
         self.assertEqual([r.status for r in result.risks], ["active_failure", "active_failure", "insufficient_data"])
         self.assertIn("E1", result.risks[0].reason)
         self.assertIsNone(result.risks[0].probability)
+
+    def test_load_selected_artifact_without_warning_model(self):
+        baseline = ModelArtifact.model_validate_json(
+            files("cnc_team.agents").joinpath("forecast_model.json").read_bytes())
+        artifact = baseline.model_copy(update={"primary": None, "metrics": None, "max_depth": 3})
+        path = self.root / "custom-model.json"
+        path.write_text(artifact.model_dump_json(), encoding="utf-8")
+        with patch.dict("os.environ", {"CNC_FORECAST_MODEL": str(path)}):
+            _, result = self.predict(self.now, sample("M01", self.now))
+        self.assertIn("глубина 3", result.model_version)
+        self.assertEqual(result.risks[0].probability, artifact.physical_only.score((55, 76, 6.2)))
+        self.assertNotIn("warning_count", result.feature_names)
 
     def test_clock_shift_invariance_and_future_edit(self):
         def calculate(time, future_warnings):

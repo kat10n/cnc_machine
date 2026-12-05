@@ -13,10 +13,10 @@ dependencies = ["pydantic>=2.7,<3", "python-docx>=1.1.2,<2", "filelock>=3.16,<4"
 geometry = ["cadquery-ocp-novtk==8.0.1.1.0"]
 sketch = ["cadquery-ocp-novtk==8.0.1.1.0", "reportlab>=4.4,<5"]
 postgres = ["psycopg[binary]>=3.1,<4"]
-forecast-training = ["numpy>=1.26,<3"]
+forecast-training = ["scikit-learn==1.7.2"]
 
 [tool.setuptools.packages.find]
 include = ["cnc_team*"]
 
 [tool.setuptools.package-data]
-"cnc_team.agents" = ["forecast_model.json"]
+"cnc_team.agents" = ["forecast_cascade_model.json", "forecast_model.json"]

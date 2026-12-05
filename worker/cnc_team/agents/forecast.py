@@ -3,55 +3,144 @@ from datetime import timedelta
 from functools import cache
 from hashlib import sha256
 from importlib.resources import files as package_files
-from math import exp
+import os
+from pathlib import Path
+from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, FiniteFloat, PositiveFloat, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, FiniteFloat, NonNegativeInt, PositiveInt, TypeAdapter, model_validator
 
 from ..contracts import ForecastInput, ForecastMetrics, ForecastOutput, MachineRisk, Probability
 from ..runtime import RunFiles
 from ._forecast_data import CADENCE, MACHINES, PHYSICAL, WARNING, read_failures, read_readings
+from ._forecast_survival import HOURS, DiscreteSurvival, TIME_FEATURES, sigmoid, survival_estimates
 
 
-class Logit(BaseModel):
-    means: tuple[FiniteFloat, ...]
-    scales: tuple[PositiveFloat, ...]
-    weights: tuple[FiniteFloat, ...]
-    intercept: FiniteFloat
+TreeNode = FiniteFloat | tuple[NonNegativeInt, FiniteFloat, PositiveInt, PositiveInt]
+
+
+class BoostedTrees(BaseModel):
+    feature_count: PositiveInt
+    initial_logit: FiniteFloat
+    trees: tuple[tuple[TreeNode, ...], ...]
+
+    @model_validator(mode="after")
+    def validate_trees(self):
+        if not self.trees:
+            raise ValueError("В модели нет деревьев.")
+        for tree in self.trees:
+            if not tree:
+                raise ValueError("Пустое дерево в модели.")
+            for index, node in enumerate(tree):
+                if isinstance(node, tuple):
+                    feature, _, left, right = node
+                    if feature >= self.feature_count or not (index < left < len(tree) and index < right < len(tree)):
+                        raise ValueError("Некорректная ветвь дерева.")
+        return self
 
     def score(self, values: tuple[float, ...]) -> float:
-        z = self.intercept + sum(w * (value - mean) / scale
-                                 for value, mean, scale, w in
-                                 zip(values, self.means, self.scales, self.weights, strict=True))
-        return 1 / (1 + exp(-z)) if z >= 0 else exp(z) / (1 + exp(z))
+        if len(values) != self.feature_count:
+            raise ValueError("Неожиданное число признаков прогноза.")
+        z = self.initial_logit
+        for tree in self.trees:
+            node = tree[0]
+            while isinstance(node, tuple):
+                feature, threshold, left, right = node
+                node = tree[left if values[feature] <= threshold else right]
+            z += node
+        return sigmoid(z)
 
 
 class ModelArtifact(BaseModel):
+    algorithm: Literal["hist-gradient-boosting"]
+    max_depth: PositiveInt
     training_cutoff: AwareDatetime
     evaluated_through: AwareDatetime
     threshold: Probability
     training_sources: dict[str, str]
-    primary: Logit
-    physical_only: Logit
-    metrics: ForecastMetrics
-    physical_metrics: ForecastMetrics
+    depth_selection: dict = Field(default_factory=dict)
+    primary: BoostedTrees | None
+    physical_only: BoostedTrees
+    metrics: ForecastMetrics | None
+    physical_metrics: ForecastMetrics | None
 
     @model_validator(mode="after")
     def validate_dimensions(self):
         for model, columns in [(self.primary, len(PHYSICAL) + 1),
                                (self.physical_only, len(PHYSICAL))]:
-            if any(len(values) != columns for values in (model.means, model.scales, model.weights)):
-                raise ValueError("Число параметров модели не соответствует столбцам телеметрии.")
+            if model is not None and model.feature_count != columns:
+                raise ValueError("Число признаков модели не соответствует столбцам телеметрии.")
         return self
 
 
+class BoostedSurvival(BaseModel):
+    hazard: BoostedTrees
+
+    @model_validator(mode="after")
+    def validate_dimensions(self):
+        if self.feature_count < 1:
+            raise ValueError("Модель риска интервала должна получать показания и номер интервала.")
+        return self
+
+    @property
+    def feature_count(self) -> int:
+        return self.hazard.feature_count - 1
+
+    def predict(self, values: tuple[float, ...]) -> tuple[float, float]:
+        return survival_estimates(1 - self.hazard.score((*values, hour)) for hour in HOURS)
+
+
+class CascadeModel(BaseModel):
+    survival: BoostedSurvival | DiscreteSurvival
+    classifier: BoostedTrees
+
+    @model_validator(mode="after")
+    def validate_dimensions(self):
+        if self.classifier.feature_count != self.survival.feature_count + len(TIME_FEATURES):
+            raise ValueError("Классификатор каскада ожидает два дополнительных признака.")
+        return self
+
+    def predict(self, values: tuple[float, ...]) -> tuple[float, float]:
+        hours, direct_risk = self.survival.predict(values)
+        return self.classifier.score((*values, hours, direct_risk)), hours
+
+
+class CascadeArtifact(BaseModel):
+    algorithm: Literal["survival-cascade"] = "survival-cascade"
+    training_cutoff: AwareDatetime
+    evaluated_through: AwareDatetime
+    threshold: Probability
+    training_sources: dict[str, str]
+    primary: CascadeModel
+    physical_only: CascadeModel
+    metrics: ForecastMetrics
+    physical_metrics: ForecastMetrics
+
+    @model_validator(mode="after")
+    def validate_dimensions(self):
+        if (self.primary.survival.feature_count, self.physical_only.survival.feature_count) != (
+                len(PHYSICAL) + 1, len(PHYSICAL)):
+            raise ValueError("Признаки каскада не соответствуют столбцам A08.")
+        return self
+
+
+artifact_adapter = TypeAdapter(Annotated[ModelArtifact | CascadeArtifact, Field(discriminator="algorithm")])
+
+
 @cache
-def _load_model() -> tuple[ModelArtifact, str]:
-    data = package_files(__package__).joinpath("forecast_model.json").read_bytes()
-    return ModelArtifact.model_validate_json(data), f"L2-регрессия v1 ({sha256(data).hexdigest()[:12]})"
+def _load_model(artifact_path: str | None = None) -> tuple[ModelArtifact | CascadeArtifact, str]:
+    path = Path(artifact_path) if artifact_path else package_files(__package__).joinpath("forecast_cascade_model.json")
+    data = path.read_bytes()
+    model = artifact_adapter.validate_json(data)
+    if isinstance(model, CascadeArtifact):
+        name = ("Каскад времени до отказа v2, бустинг на двух этапах"
+                if isinstance(model.primary.survival, BoostedSurvival) else "Каскад времени до отказа v1")
+    else:
+        name = f"Гистограммный бустинг v2, глубина {model.max_depth}"
+    return model, f"{name} ({sha256(data).hexdigest()[:12]})"
 
 
-def run(request: ForecastInput, *, files: RunFiles) -> ForecastOutput:
-    model, version = _load_model()
+def run(request: ForecastInput, *, files: RunFiles, artifact_path: str | None = None) -> ForecastOutput:
+    model, version = _load_model(artifact_path or os.environ.get("CNC_FORECAST_MODEL"))
     as_of = request.context.as_of
     if as_of < model.training_cutoff:
         raise ValueError("Момент прогноза предшествует границе обучения поставленной версии модели.")
@@ -103,19 +192,29 @@ def run(request: ForecastInput, *, files: RunFiles) -> ForecastOutput:
         load, temperature, vibration = values
         reason = (f"{source}, {reading.time.isoformat()}, режим {reading.state}. "
                   f"Нагрузка {load:g} %, температура {temperature:g} °C, вибрация {vibration:g} мм/с.")
-        if reading.warnings is None:
-            probability = model.physical_only.score(values)
+        if reading.warnings is None or model.primary is None:
+            predictor = model.physical_only
             fallback.append(machine)
             reason += " Использована отдельная модель без счётчика предупреждений."
         else:
-            probability = model.primary.score((*values, reading.warnings))
+            predictor = model.primary
+            values = (*values, reading.warnings)
             reason += f" Предупреждений {reading.warnings}."
+        if isinstance(predictor, CascadeModel):
+            probability, hours = predictor.predict(values)
+            reason += f" Среднее время до отказа с ограничением 72 ч: {hours:.1f} ч."
+        else:
+            probability = predictor.score(values)
         risks.append(MachineRisk(machine_id=machine, probability=probability, reason=reason))
 
     evaluated = as_of >= model.evaluated_through
-    if fallback and evaluated:
+    if fallback and evaluated and model.physical_metrics is not None:
         notes.append(f"Резервная модель для {', '.join(fallback)}. "
                      f"F1 без счётчика на учебной проверке: {model.physical_metrics.value:.3f}.")
+    metrics = model.metrics if model.primary is not None else model.physical_metrics
+    features = (*PHYSICAL, WARNING) if model.primary is not None else PHYSICAL
+    if isinstance(model, CascadeArtifact):
+        features = (*features, *TIME_FEATURES)
     return ForecastOutput(context=request.context, model_version=version, risks=tuple(risks),
-                          feature_names=(*PHYSICAL, WARNING), alert_threshold=model.threshold,
-                          data_notes=tuple(notes), metrics=model.metrics if evaluated else None)
+                          feature_names=features, alert_threshold=model.threshold,
+                          data_notes=tuple(notes), metrics=metrics if evaluated else None)
