@@ -1,4 +1,4 @@
-"""Версионирование одного распакованного комплекта участника A01–A09."""
+"""Версионирование комплекта участника A01–A09 и контрольных показаний."""
 import csv
 import hashlib
 import io
@@ -87,6 +87,10 @@ def _select_files(root: Path, part_id: str) -> dict[str, Path]:
         files[file_id] = _only((p for p in candidates if
                                 p.name.removeprefix("!").startswith(file_id + "_")
                                 and p.suffix.lower() == extension), file_id)
+    observations = [p for p in root.rglob("*.csv")
+                    if re.fullmatch(r"!?A10_01(?:_.*)?", p.stem) and p.is_file()]
+    if observations:
+        files["A10_01"] = _only(observations, "A10_01")
     for file_id, path in files.items():
         if not path.is_file() or not path.resolve().is_relative_to(root):
             raise ValueError(f"{file_id}: исходный файл отсутствует или вне папки комплекта.")
