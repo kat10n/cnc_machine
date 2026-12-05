@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import type { OperationView, RunResult } from '../../api/types';
 import { artifactUrl } from '../../api/client';
 import { IconArrowRight, IconDoc, IconDownload, IconMachine } from '../../components/Icons';
@@ -26,19 +25,8 @@ export function RouteBoard({
   onDetail,
   onDocuments,
 }: Props) {
-  const track = useRef<HTMLDivElement>(null);
   const ops = result.operations;
   const index = selected ? ops.indexOf(selected) : -1;
-  useEffect(() => {
-    const el = track.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (el && track.current) {
-      const list = track.current,
-        left = el.offsetLeft;
-      if (left < list.scrollLeft) list.scrollLeft = left;
-      else if (left + el.offsetWidth > list.scrollLeft + list.clientWidth)
-        list.scrollLeft = left + el.offsetWidth - list.clientWidth;
-    }
-  }, [index]);
   const name = (v: OperationView) =>
     names?.get(v.operation.operation_code) ||
     v.transitions[0]?.description.split('. ')[0] ||
@@ -105,22 +93,22 @@ export function RouteBoard({
               </button>
             </div>
           </header>
-          <div className="sequence" ref={track} aria-label="Последовательность операций">
-            {ops.map((v) => (
-              <button
-                key={operationKey(v)}
-                className="op-tile"
-                aria-pressed={v === selected}
-                onClick={() => onSelect(v)}
-              >
-                <small>ОП. {v.operation.number}</small>
-                <strong>{name(v)}</strong>
-                <span>
-                  <IconMachine size={18} />
-                  {v.operation.workstation_id}
-                </span>
-              </button>
-            ))}
+          <div className="route-picker">
+            <select
+              aria-label="Выбрать операцию маршрута"
+              value={selected ? operationKey(selected) : ''}
+              onChange={(event) => {
+                const operation = ops.find((item) => operationKey(item) === event.target.value);
+                if (operation) onSelect(operation);
+              }}
+            >
+              {ops.map((item) => (
+                <option key={operationKey(item)} value={operationKey(item)}>
+                  {item.operation.number} · {name(item)}
+                </option>
+              ))}
+            </select>
+            {selected && <span className="route-station"><IconMachine size={16} /> {selected.operation.workstation_id}</span>}
           </div>
           {selected && (
             <div className="selected-op">

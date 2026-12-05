@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { csvParseRows } from 'd3-dsv';
-import { sourceUrl } from '../../api/client';
+import { readCatalogSource } from '../../api/catalog';
 
 type Row = Record<string, string | undefined>;
 
@@ -27,10 +27,9 @@ export function useCatalog<T>(
   useEffect(() => {
     if (!runId) return;
     const controller = new AbortController();
-    fetch(sourceUrl(runId, fileId), { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const [headers, ...rows] = csvParseRows((await response.text()).replace(/^\uFEFF/, ''));
+    readCatalogSource(runId, fileId, controller.signal)
+      .then((text) => {
+        const [headers, ...rows] = csvParseRows(text.replace(/^\uFEFF/, ''));
         if (!headers?.includes(key) || controller.signal.aborted) return;
         const result = new Map<string, T>();
         for (const fields of rows) {

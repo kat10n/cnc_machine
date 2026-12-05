@@ -31,7 +31,7 @@ const views: Record<ViewKind, string> = {
 function Workspace() {
   const [screen, setScreen] = useState(readScreenState);
   const [history, setHistory] = useState(false);
-  const [dialog, setDialog] = useState<'upload' | 'change' | 'operation' | null>(null);
+  const [dialog, setDialog] = useState<'upload' | 'operation' | null>(null);
   const [opening, setOpening] = useState(!screen.runId);
   const [connectionError, setConnectionError] = useState('');
   const [connectionAttempt, retryConnection] = useState(0);
@@ -194,7 +194,8 @@ function Workspace() {
                       key={run.run_id}
                       runId={run.run_id}
                       summary={summary?.artifact_id}
-                      elements={selected?.operation.feature_ids ?? []}
+                      operation={selected}
+                      stock={result.job?.stock_mm}
                     />
                     {result.job && (
                       <dl className="part-facts">
@@ -224,14 +225,7 @@ function Workspace() {
                       <span className="file-format">CSV</span>
                     </a>
                   )}
-                  <button
-                    className="change-button"
-                    disabled={waiting || run.status === 'failed'}
-                    onClick={() => setDialog('change')}
-                  >
-                    <IconUpload size={15} />
-                    Загрузить CSV изменений
-                  </button>
+                  <ChangeDialog key={run.run_id} parent={run} onCreated={created} />
                 </section>
               </aside>
               <div className="bench-content">
@@ -264,7 +258,6 @@ function Workspace() {
                     runId={run.run_id}
                     documents={result?.documents ?? []}
                     sketchIssues={result?.sketch_issues}
-                    operationsCount={operations?.length ?? 0}
                   />
                 )}
                 {screen.view === 'comparison' &&
@@ -275,10 +268,15 @@ function Workspace() {
                       onOpenRun={openRun}
                     />
                   ) : (
-                    <StateBlock
-                      title={loading || waiting ? 'Готовим сравнение' : 'Сравнение недоступно'}
-                      text={comparisonError ?? run.reason ?? ''}
-                    />
+                    <>
+                      <StateBlock
+                        title={loading || waiting ? 'Готовим сравнение' : 'Сравнение недоступно'}
+                        text={comparisonError ?? ''}
+                      />
+                      {comparisonError && <button className="btn btn--secondary" onClick={refresh}>
+                        Повторить загрузку сравнения
+                      </button>}
+                    </>
                   ))}
                 {stopped && run.parent_run_id && (screen.view !== 'comparison' || !comparison) && (
                   <button
@@ -309,9 +307,6 @@ function Workspace() {
         <WorkDialog title={'Операция ' + selected.operation.number} onClose={() => setDialog(null)}>
           <OperationPanel runId={run.run_id} view={selected} issues={result?.issues ?? []} />
         </WorkDialog>
-      )}
-      {dialog === 'change' && run && (
-        <ChangeDialog parent={run} onClose={() => setDialog(null)} onCreated={created} />
       )}
     </>
   );

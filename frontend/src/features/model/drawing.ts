@@ -1,4 +1,5 @@
-import type { Feature, Mesh, Point } from './data';
+import { drawAnnotation, type Annotation } from './annotations';
+import type { Mesh, Point } from './data';
 
 export interface Camera {
   yaw: number;
@@ -71,7 +72,7 @@ export function prepareModel(meshes: Mesh[]) {
   if (!triangles.length) throw new Error('В модели нет отображаемых граней.');
   const center: Point = [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2];
   const span = subtract(high, low);
-  return { points, triangles, center, span, linkedElements };
+  return { points, triangles, low, high, center, span, linkedElements };
 }
 export type Drawing = ReturnType<typeof prepareModel>;
 
@@ -141,8 +142,8 @@ export function draw(
   canvas: HTMLCanvasElement,
   model: Drawing,
   camera: Camera,
-  features: Feature[],
   selected: string[],
+  annotation?: Annotation,
 ) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -176,8 +177,7 @@ export function draw(
   const pos = model.points.map(project);
   const image = ctx.createImageData(canvas.width, canvas.height);
   const depth = new Float32Array(image.width * image.height).fill(-Infinity);
-  const highlighted = new Set(selected),
-    painted = new Set<string>();
+  const highlighted = new Set(selected);
   const edges: { a: Point; b: Point; active: boolean }[] = [];
   for (const triangle of model.triangles) {
     const [ai, bi, ci] = triangle.vertices;
@@ -185,7 +185,6 @@ export function draw(
       b = pos[bi]!,
       c = pos[ci]!;
     const active = triangle.elements.some((id) => highlighted.has(id));
-    if (active) triangle.elements.forEach((id) => painted.add(id));
     const shade = Math.round(50 + 35 * triangle.tone);
     const rgb: Point = active
       ? [shade + 123, shade + 19, Math.max(15, shade - 19)]
@@ -209,19 +208,16 @@ export function draw(
     ctx.stroke();
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (const f of features) {
-    if (!highlighted.has(f.id) || !f.point || painted.has(f.id)) continue;
-    const [px, py] = project(f.point);
-    const x = px / dpr,
-      y = py / dpr;
-    ctx.beginPath();
-    ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffb679';
-    ctx.fill();
-    ctx.font = 'bold 12px system-ui';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#152025';
-    ctx.strokeText(f.id, x + 7, y - 5);
-    ctx.fillText(f.id, x + 7, y - 5);
+  if (annotation) {
+    const cssProject = (point: Point): Point => {
+      const [x, y, z] = project(point);
+      return [x / dpr, y / dpr, z];
+    };
+    const occluded = ([x, y, z]: Point) => {
+      const px = Math.floor(x * dpr), py = Math.floor(y * dpr);
+      return px >= 0 && px < image.width && py >= 0 && py < image.height
+        && z + 1.5 / scale < depth[py * image.width + px]!;
+    };
+    drawAnnotation(ctx, annotation, cssProject, model.low, model.high, [cz * cx, cz * sx, sz], w, h, occluded);
   }
 }

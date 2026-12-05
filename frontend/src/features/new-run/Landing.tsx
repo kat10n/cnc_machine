@@ -51,7 +51,7 @@ export function Landing({ onCreated }: Props) {
 
   const fileError = useMemo(() => {
     if (!bundle) return null;
-    if (!bundle.name.toLowerCase().endsWith('.zip')) return 'Нужен архив Комплект детали.';
+    if (!bundle.name.toLowerCase().endsWith('.zip')) return 'Выберите комплект детали в формате ZIP.';
     if (bundle.size > MAX_BUNDLE_BYTES) {
       return `Архив больше ${fileSize(MAX_BUNDLE_BYTES)}. Уменьшите комплект.`;
     }
@@ -150,7 +150,7 @@ export function Landing({ onCreated }: Props) {
             className="btn btn--secondary"
             onClick={() => inputRef.current?.click()}
           >
-            Выбрать
+            Выбрать ZIP
           </button>
         </div>
         {fileError && <span id="bundle-hint" className="field__error">{fileError}</span>}
@@ -180,13 +180,13 @@ export function Landing({ onCreated }: Props) {
 
           <div className="field">
             <label className="field__label" htmlFor="revision">
-              Ревизия
+              Версия комплекта
             </label>
             <input
               id="revision"
               className="input"
               value={revision}
-              placeholder="training-v1"
+              placeholder="Например, 01"
               maxLength={100}
               autoComplete="off"
               spellCheck={false}

@@ -76,15 +76,9 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
         setRun(current);
 
         if (isTerminal(current.status)) {
-          if (current.status !== 'failed') {
-            const payload = await api.getResult(runId, controller.signal);
-            if (cancelled || activeId.current !== runId) return;
-            setResult(payload);
-          } else {
+          if (current.status === 'failed') {
             setResult(null);
-          }
-
-          if (withComparison && current.parent_run_id && current.status !== 'failed') {
+          } else if (withComparison && current.parent_run_id) {
             try {
               const diff = await api.getComparison(runId, controller.signal);
               if (!cancelled && activeId.current === runId) setComparison(diff);
@@ -95,6 +89,10 @@ export function useRunData(runId: string | null, withComparison: boolean): RunDa
                 setComparisonError(errorText(comparisonError));
               }
             }
+          } else {
+            const payload = await api.getResult(runId, controller.signal);
+            if (cancelled || activeId.current !== runId) return;
+            setResult(payload);
           }
 
           setLoading(false);

@@ -8,42 +8,12 @@ interface Props {
   runId: string;
   onOpenRun: (id: string, op?: string) => void;
 }
-function fields(row: OperationView | null): Map<string, string> {
-  const entries = new Map<string, string>();
-  if (!row) return entries;
-  const op = row.operation;
-  entries.set('Рабочее место', op.workstation_id);
-  entries.set('Установ', op.setup);
-  entries.set('Элементы', op.feature_ids.join(', '));
-  if (op.piece_min !== null) entries.set('Время на деталь', op.piece_min + ' мин');
-  if (op.setup_min_per_batch !== null)
-    entries.set('Подготовка партии', op.setup_min_per_batch + ' мин');
-  for (const [index, t] of row.transitions.entries()) {
-    const key = 'Переход ' + (index + 1) + ' · ';
-    entries.set(key + 'содержание', t.description);
-    for (const [name, value] of [
-      ['инструмент', t.tool_id],
-      ['приспособление', t.fixture_id],
-      ['оправка', t.holder_id],
-      ['режим', t.mode_id],
-      ['подача', t.feed_mm_min === null ? null : t.feed_mm_min + ' мм/мин'],
-      ['обороты', t.spindle_rpm === null ? null : t.spindle_rpm + ' об/мин'],
-      ['глубина', t.depth_mm === null ? null : t.depth_mm + ' мм'],
-    ] as const)
-      if (value != null) entries.set(key + name, value);
-  }
-  for (const check of row.inspections) {
-    entries.set(
-      check.requirement_id + ' · контроль',
-      [check.lower ?? '—', check.upper ?? '—', check.unit, check.instrument_id, check.method]
-        .filter((v) => v != null)
-        .join(' · '),
-    );
-  }
-  return entries;
-}
+
 export function ComparisonView({ comparison: c, runId, onOpenRun }: Props) {
   const blocked = c.after_status === 'blocked' || c.after_status === 'needs_engineer';
+  const assignments = c.changes.filter(
+    ({ before, after }) => before?.operation.workstation_id !== after?.operation.workstation_id,
+  );
   const [previous, setPrevious] = useState<OperationView[]>([]);
   useEffect(() => {
     setPrevious([]);
@@ -61,7 +31,7 @@ export function ComparisonView({ comparison: c, runId, onOpenRun }: Props) {
     <div className="diff-board">
       <section className="board-block">
         <header className="block-head">
-          <h2>Изменения операций и станков</h2>
+          <h2>Изменения по станкам</h2>
         </header>
         <div className="diff-conditions">
           {Object.entries(c.availability_changes).map(([id, on]) => (
@@ -70,73 +40,50 @@ export function ComparisonView({ comparison: c, runId, onOpenRun }: Props) {
             </span>
           ))}
         </div>
-        {(c.changes.length > 0 || (blocked && c.issues.length > 0)) && (
+        {(assignments.length > 0 || (blocked && c.issues.length > 0)) && (
           <div className="table-wrap">
             <table className="diff-table">
               <thead>
                 <tr>
-                  <th>Операция / параметр</th>
+                  <th>Операция</th>
                   <th>Было</th>
                   <th>Стало</th>
                 </tr>
               </thead>
               <tbody>
-                {c.changes.flatMap((change) => {
-                  const row = change.after ?? change.before!;
-                  const before = fields(change.before),
-                    after = fields(change.after);
-                  const keys = Array.from(new Set([...before.keys(), ...after.keys()]));
-                  const modified = keys.filter((key) => before.get(key) !== after.get(key));
-                  const rows =
-                    change.kind === 'changed'
-                      ? modified.length
-                        ? modified
-                        : ['Обоснование']
-                      : ['Рабочее место'];
-                  return rows.map((key, i) => (
-                    <tr key={change.op_uid + '-' + key}>
+                {assignments.map((change) => {
+                  const op = (change.after ?? change.before)!.operation;
+                  return (
+                    <tr key={change.op_uid}>
                       <td>
                         <button
                           className="technical-link"
-                          onClick={() =>
-                            onOpenRun(change.after ? runId : c.before_run_id, change.op_uid)
-                          }
+                          onClick={() => onOpenRun(change.after ? runId : c.before_run_id, change.op_uid)}
                         >
-                          Оп. {row.operation.number} ↗
+                          Оп. {op.number} ↗
                         </button>
-                        <small>{key}</small>
-                        {i === 0 && (
-                          <details>
-                            <summary>Основание и карты</summary>
-                            <p>{change.reason}</p>
-                            {[
-                              { view: change.before, id: c.before_run_id, label: 'Исходная' },
-                              { view: change.after, id: runId, label: 'Новая' },
-                            ].map((x) => {
-                              const doc = x.view?.documents.find((d) =>
-                                d.operation_numbers.includes(x.view!.operation.number),
-                              );
-                              return doc ? (
-                                <a key={x.id} href={artifactUrl(x.id, doc.artifact_id)}>
-                                  {x.label} ОК {x.view?.operation.number} ↗
-                                </a>
-                              ) : null;
-                            })}
-                          </details>
-                        )}
+                        <details>
+                          <summary>Основание и карты</summary>
+                          <p>{change.reason}</p>
+                          {[
+                            { view: change.before, id: c.before_run_id, label: 'Исходная' },
+                            { view: change.after, id: runId, label: 'Новая' },
+                          ].map(({ view, id, label }) => {
+                            const doc = view?.documents.find((d) =>
+                              d.operation_numbers.includes(view.operation.number),
+                            );
+                            return doc && (
+                              <a key={id} href={artifactUrl(id, doc.artifact_id)}>
+                                {label} ОК {view?.operation.number} ↗
+                              </a>
+                            );
+                          })}
+                        </details>
                       </td>
-                      <td>
-                        {key === 'Обоснование'
-                          ? change.before?.operation.rationale
-                          : (before.get(key) ?? '—')}
-                      </td>
-                      <td>
-                        {key === 'Обоснование'
-                          ? change.after?.operation.rationale
-                          : (after.get(key) ?? '—')}
-                      </td>
+                      <td>{change.before?.operation.workstation_id ?? '—'}</td>
+                      <td>{change.after?.operation.workstation_id ?? '—'}</td>
                     </tr>
-                  ));
+                  );
                 })}
                 {blocked &&
                   c.issues.map((issue, i) => {
@@ -177,10 +124,10 @@ export function ComparisonView({ comparison: c, runId, onOpenRun }: Props) {
             </table>
           </div>
         )}
-        {!c.changes.length && !blocked && (
+        {!assignments.length && !blocked && (
           <p className="diff-empty">
             {c.before_status === 'completed' && c.after_status === 'completed'
-              ? 'Назначения и карты совпадают с исходным расчётом.'
+              ? 'Назначения станков сохранились.'
               : 'Пара завершённых маршрутов для сравнения отсутствует.'}
           </p>
         )}

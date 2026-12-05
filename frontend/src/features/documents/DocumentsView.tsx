@@ -12,19 +12,17 @@ import { DownloadAll } from './DownloadAll';
 export function DocumentsView({
   runId,
   documents,
-  operationsCount,
   sketchIssues,
 }: {
   runId: string;
   documents: DocumentRef[];
-  operationsCount: number;
   sketchIssues?: Issue[];
 }) {
   if (!documents.length) {
     return (
       <EmptyState
         title="Комплект не выпущен"
-        text="Расчёт не дошёл до публикации документов. Проверьте статус запуска и замечания."
+        text="Проверьте статус маршрута и замечания расчёта."
       />
     );
   }
@@ -36,11 +34,8 @@ export function DocumentsView({
     <div className="stack">
       <div className="card">
         <div className="card__head">
-          <h2 className="card__title">Комплект запуска</h2>
+          <h2 className="card__title">Комплект документов</h2>
           <span className="spacer" />
-          <span className="small muted">
-            {documents.length} документов · {operationsCount} операций
-          </span>
           <DownloadAll runId={runId} />
         </div>
         <div className="card__body">
