@@ -6,7 +6,7 @@
 
 export type RunStatus = 'queued' | 'running' | 'completed' | 'blocked' | 'needs_engineer' | 'failed';
 export type RunMode = 'live' | 'fixture';
-export type ViewKind = 'route' | 'forecast' | 'documents' | 'comparison' | 'rules';
+export type ViewKind = 'route' | 'forecast' | 'documents' | 'comparison';
 
 export interface RunRecord {
   run_id: string;
@@ -173,7 +173,6 @@ export interface RunResult {
   run: RunRecord;
   context: RunContext | null;
   job: Job | null;
-  rules?: RulesOutput | null;
   forecast: ForecastOutput | null;
   operations: OperationView[];
   documents: DocumentRef[];
@@ -197,29 +196,6 @@ export interface Comparison {
   availability_changes: Record<string, boolean>;
   changes: OperationChange[];
   issues: Issue[];
-}
-
-export interface Rule {
-  rule_id: string;
-  quote: string;
-  applies_to: string;
-  source: SourceRef;
-}
-
-export interface RuleQuestionAnswer {
-  question: string;
-  method: 'search' | 'local' | 'alice';
-  model_id: string;
-  status: 'answered' | 'no_answer' | 'unavailable' | 'invalid_response';
-  matches: Rule[];
-  note: string | null;
-}
-
-export interface RulesOutput {
-  rules: Rule[];
-  pending_rules: Rule[];
-  reference_only_rules: Rule[];
-  question_answer: RuleQuestionAnswer | null;
 }
 
 export const TERMINAL_STATUSES: readonly RunStatus[] = ['completed', 'blocked', 'needs_engineer', 'failed'];

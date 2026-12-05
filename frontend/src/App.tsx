@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { csvParseRows } from 'd3-dsv';
 import { api, errorText, sourceUrl } from './api/client';
 import type { RunRecord, ViewKind } from './api/types';
 import { useRunData } from './hooks/useRunData';
@@ -14,7 +13,7 @@ import { DocumentsView } from './features/documents/DocumentsView';
 import { ComparisonView } from './features/comparison/ComparisonView';
 import { ChangeDialog } from './features/comparison/ChangeDialog';
 import { HistoryPanel } from './features/history/HistoryPanel';
-import { RulesView } from './features/rules/RulesView';
+import { isMachine, operationName, useCatalog } from './features/route/useCatalog';
 import { PartViewer } from './features/model/PartViewer';
 import { statusLabel } from './components/StatusBadge';
 import { ToastProvider, useToast } from './components/Toast';
@@ -28,32 +27,7 @@ const views: Record<ViewKind, string> = {
   forecast: 'Прогноз',
   documents: 'Документы',
   comparison: 'Сравнение',
-  rules: 'Правила цеха',
 };
-
-function useNames(runId?: string) {
-  const [names, setNames] = useState(new Map<string, string>());
-  useEffect(() => {
-    setNames(new Map());
-    if (!runId) return;
-    const abort = new AbortController();
-    fetch(sourceUrl(runId, 'A05_02'), { signal: abort.signal })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const [head, ...rows] = csvParseRows((await response.text()).replace(/^\uFEFF/, ''));
-        if (!head) return;
-        const code = head.indexOf('operation_id'),
-          name = head.indexOf('operation_name');
-        if (code >= 0 && name >= 0 && !abort.signal.aborted)
-          setNames(
-            new Map(rows.filter((r) => r[code] && r[name]).map((r) => [r[code]!, r[name]!])),
-          );
-      })
-      .catch(() => {});
-    return () => abort.abort();
-  }, [runId]);
-  return names;
-}
 
 function Workspace() {
   const [screen, setScreen] = useState(readScreenState);
@@ -109,7 +83,9 @@ function Workspace() {
     screen.runId,
     screen.view === 'comparison',
   );
-  const names = useNames(result?.run.run_id);
+  const catalogRun = result?.run.run_id;
+  const names = useCatalog(catalogRun, 'A05_02', 'operation_id', operationName);
+  const machines = useCatalog(catalogRun, 'A05_01', 'machine_id', isMachine);
   const operations = result?.operations;
   const selected = useMemo(
     () => operations?.find((v) => operationKey(v) === screen.opUid) ?? operations?.[0] ?? null,
@@ -285,6 +261,7 @@ function Workspace() {
                     result={result}
                     selected={selected}
                     names={names}
+                    machines={machines}
                     onSelect={(v) => navigate({ opUid: operationKey(v) }, 'replace')}
                     onDetail={() => setDialog('operation')}
                     onDocuments={() => navigate({ view: 'documents' })}
@@ -323,9 +300,6 @@ function Workspace() {
                       text={comparisonError ?? run.reason ?? ''}
                     />
                   ))}
-                {screen.view === 'rules' && result?.context && (
-                  <RulesView key={run.run_id} runId={run.run_id} rules={result.rules} />
-                )}
                 {stopped && run.parent_run_id && (screen.view !== 'comparison' || !comparison) && (
                   <button
                     className="btn btn--secondary"

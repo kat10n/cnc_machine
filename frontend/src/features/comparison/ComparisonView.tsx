@@ -15,7 +15,7 @@ function fields(row: OperationView | null): Map<string, string> {
   entries.set('Рабочее место', op.workstation_id);
   entries.set('Установ', op.setup);
   entries.set('Элементы', op.feature_ids.join(', '));
-  if (op.piece_min !== null) entries.set('Штучное время', op.piece_min + ' мин');
+  if (op.piece_min !== null) entries.set('Время на деталь', op.piece_min + ' мин');
   if (op.setup_min_per_batch !== null)
     entries.set('Подготовка партии', op.setup_min_per_batch + ' мин');
   for (const [index, t] of row.transitions.entries()) {

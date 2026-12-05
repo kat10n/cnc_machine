@@ -26,8 +26,9 @@ export function DocumentsView({
     );
   }
 
-  const shared = documents.filter((doc) => !doc.operation_numbers.length);
-  const perOperation = documents.filter((doc) => doc.operation_numbers.length);
+  const isShared = (doc: DocumentRef) => doc.kind === 'route_card' || !doc.operation_numbers.length;
+  const shared = documents.filter(isShared);
+  const perOperation = documents.filter(doc => !isShared(doc));
 
   return (
     <div className="stack">
@@ -41,8 +42,7 @@ export function DocumentsView({
         </div>
         <div className="card__body">
           <p className="small muted" style={{ marginBottom: 16 }}>
-            Маршрутная карта общая для детали; операционные и контрольные карты привязаны к
-            операциям. Каждый файл открывается в рамках своего расчёта.
+            Здесь можно скачать все документы этого расчёта. Маршрутная карта относится ко всей детали, операционные карты — к отдельным операциям.
           </p>
 
           {shared.length ? (

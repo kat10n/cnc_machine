@@ -13,7 +13,7 @@ export interface ScreenState {
   runTrace: boolean;
 }
 
-const VIEWS: ViewKind[] = ['route', 'forecast', 'documents', 'comparison', 'rules'];
+const VIEWS: ViewKind[] = ['route', 'forecast', 'documents', 'comparison'];
 
 function isView(value: string | null): value is ViewKind {
   return value !== null && (VIEWS as string[]).includes(value);
