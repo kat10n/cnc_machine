@@ -17,7 +17,7 @@ from .contracts import Record, Rule, Text
 from .runtime import RunFiles, initial_requests
 
 
-METHODS = ("search", "alice")
+METHODS = ("search", "local", "alice")
 
 
 class Example(Record):
@@ -91,7 +91,7 @@ def run_method(method: str, examples: tuple[Example, ...], corpus: tuple[Rule, .
     rows = []
     config_problem = None
     model_id = None
-    if method != "search":
+    if method == "alice":
         model_id = _question_models.ALICE_MODEL
         try:
             _question_models.check_config()
@@ -129,7 +129,7 @@ def run_method(method: str, examples: tuple[Example, ...], corpus: tuple[Rule, .
 
 def evaluate(run: Path, data: Path, questions: Path, methods: list[str]) -> dict:
     if not methods or len(set(methods)) != len(methods) or not set(methods) <= set(METHODS):
-        raise ValueError("Укажите каждый метод сравнения один раз: search, alice.")
+        raise ValueError("Укажите каждый метод сравнения один раз: search, local, alice.")
     corpus, source = load_corpus(run, data)
     raw = questions.read_bytes()
     examples = read_questions(raw, {rule.rule_id for rule in corpus})

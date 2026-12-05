@@ -4,7 +4,16 @@
 **/__pycache__
 **/*.egg-info
 **/.pytest_cache
+**/node_modules
+frontend/dist
+frontend/.vite
 runs
 local-data
 dist
 build
+*.log
+frontend/release/
+**/.env.local
+**/.venv
+**/local-data
+**/runs

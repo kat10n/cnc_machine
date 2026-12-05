@@ -6,10 +6,7 @@ import shutil
 import stat
 from zipfile import ZipFile
 
-from .intake import COMMON_DIR, PARTS_DIR
-
-
-MAX_UPLOAD = 32 * 1024 * 1024
+MAX_UPLOAD = 96 * 1024 * 1024
 MAX_UNPACKED = 128 * 1024 * 1024
 MAX_CHANGE = 64 * 1024
 
@@ -38,11 +35,7 @@ def unpack_bundle(archive: Path, destination: Path) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             with bundle.open(entry) as source, target.open("xb") as output:
                 shutil.copyfileobj(source, output)
-    roots = [common.parent for common in destination.rglob(COMMON_DIR) if common.is_dir()]
-    if len(roots) != 1:
-        raise ValueError(f"В ZIP ожидается одна папка {COMMON_DIR}.")
-    root = roots[0]
-    return root.parent if root.name == PARTS_DIR else root
+    return destination
 
 
 def read_availability(payload: bytes) -> dict[str, bool]:

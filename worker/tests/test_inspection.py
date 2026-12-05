@@ -67,6 +67,21 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual([], issues)
         self.assertIn("RQ-25", [check.requirement_id for check in checks])
 
+    def test_graduation_wider_than_field_requires_an_engineer(self):
+        for graduation in ("шаг 0,1 мм", "цена деления 100 мкм"):
+            with self.subTest(graduation=graduation):
+                self.resources["INS-04"]["note"] = graduation
+                checks, issues = self.plan()
+                self.assertEqual(["RQ-28"], [c.requirement_id for c in checks])
+                issue, = issues
+                self.assertEqual(("INSPECTION_RESOLUTION", "A06_01", "INS-04"),
+                                 (issue.code, issue.source.file_id, issue.source.locator))
+                for value in ("RQ-25", "0,1 мм", "0,015 мм"):
+                    self.assertIn(value, issue.message)
+                self.assertEqual("needs_engineer", _with_issues(ReviewInput.model_validate(self.input), issues).status)
+        self.resources["INS-04"]["note"] = "Шаг 15 мкм"
+        self.assertEqual([], self.plan()[1])
+
     def test_mismatch_in_sources_goes_to_engineer(self):
         self.rows["RQ-25"]["upper_deviation"] = "0,15"
         checks, issues = self.plan()
@@ -111,6 +126,29 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(["RQ-28"], [c.requirement_id for c in checks])
         self.assertEqual([("GEOMETRY_A02_MISMATCH", "A02", "RQ-25")],
                          [(i.code, i.source.file_id, i.source.locator) for i in issues])
+
+    def test_counterbore_dimensions_use_cmm_and_match_the_step_model(self):
+        geometry = self.input["geometry"]
+        feature = next(item for item in geometry["features"] if item["feature_id"] == "H04")
+        feature.update(kind="Цековка со ступенью", side="Вход снизу", diameter_mm=13, depth_mm=3, through=False)
+        requirement = next(item for item in geometry["requirements"] if item["requirement_id"] == "RQ-25")
+        self.resources["INS-03"] = dict(self.resources["INS-04"],
+                                       description="Координатно-измерительная машина 250×230×190 мм")
+        self.operations["OP80"]["measurement_ids"] += "|INS-03"
+        for parameter, nominal, field in (("Диаметр ступени", 13, "diameter_mm"),
+                                          ("Глубина ступени", 3, "depth_mm")):
+            with self.subTest(parameter=parameter):
+                requirement.update(parameter=parameter, nominal=nominal, lower=nominal - .1,
+                                   upper=nominal + .1, instrument_id="INS-03")
+                self.rows["RQ-25"].update(parameter=parameter, nominal_or_limit=str(nominal),
+                                          lower_deviation="-0.1", upper_deviation="0.1", measurement_id="INS-03")
+                checks, issues = self.plan()
+                self.assertEqual([], issues)
+                self.assertIn("КИМ", next(c.method for c in checks if c.requirement_id == "RQ-25"))
+                feature[field] = nominal + .2
+                _, issues = self.plan()
+                self.assertEqual(["GEOMETRY_A02_MISMATCH"], [issue.code for issue in issues])
+                feature[field] = nominal
 
     def test_step_axis_coordinate_outside_its_own_tolerance(self):
         geometry = self.input["geometry"]

@@ -1,4 +1,4 @@
-"""Версионирование одного распакованного комплекта участника A01–A09."""
+"""Версионирование комплекта участника A01–A09 и контрольных показаний."""
 import csv
 import hashlib
 import io
@@ -37,8 +37,6 @@ class DatasetManifest(BaseModel):
     files: dict[str, ManifestFile]
 
 
-PARTS_DIR = "03_Новые_детали_и_чертежи"
-COMMON_DIR = "00_Общие_материалы"
 COMMON_FORMATS = {
     "A04": ".docx",
     "A05_01": ".csv",
@@ -57,40 +55,45 @@ WORD_NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 def _only(paths, name: str) -> Path:
     paths = list(paths)
     if len(paths) != 1:
-        raise ValueError(f"{name}: ожидался один файл или каталог, найдено {len(paths)}.")
+        raise ValueError(f"{name}: ожидался один файл, найдено {len(paths)}.")
     return paths[0]
 
 
 def _select_files(root: Path, part_id: str) -> dict[str, Path]:
     if not re.fullmatch(r"[\w-]+", part_id):
         raise ValueError("Недопустимое обозначение детали.")
-    parts = root / PARTS_DIR if (root / PARTS_DIR).is_dir() else root
-    common = parts / COMMON_DIR
-    if not common.is_dir():
-        raise ValueError("Откройте один распакованный комплект участника с 00_Общие_материалы.")
-    team = _only((p for p in parts.glob("Команда_*") if p.is_dir()), "Команда_*")
-    match = re.fullmatch(r"NP-(\d+)", part_id)
-    if match and team.name != f"Команда_{int(match[1])}":
-        raise ValueError(f"Папка {team.name} не соответствует детали {part_id}.")
+    candidates = [path for path in root.rglob("*") if path.is_file()]
 
+    assignment = _only((p for p in candidates if p.stem == f"{part_id}_Задание"
+                        and p.suffix.lower() == ".docx"), f"A03 для {part_id}")
     files = {
-        "A01": _only((p for p in team.iterdir() if p.stem == part_id and
-                      p.suffix.lower() in {".step", ".stp"}), "A01 STEP"),
-        "A02": team / f"{part_id}_Требования.csv",
-        "A03": team / f"{part_id}_Задание.docx",
+        "A01": _only((p for p in candidates if p.stem == part_id
+                      and p.suffix.lower() in {".step", ".stp"}), f"A01 STEP для {part_id}"),
+        "A02": _only((p for p in candidates if p.stem == f"{part_id}_Требования"
+                      and p.suffix.lower() == ".csv"), f"A02 для {part_id}"),
+        "A03": assignment,
     }
-    drawing = team / f"{part_id}.pdf"
-    if drawing.is_file():
-        files["A01_PDF"] = drawing
-    candidates = [p for p in common.rglob("*") if p.is_file()]
+    drawings = [p for p in candidates if p.stem == part_id and p.suffix.lower() == ".pdf"]
+    if drawings:
+        files["A01_PDF"] = _only(drawings, f"A01 PDF для {part_id}")
     for file_id, extension in COMMON_FORMATS.items():
-        files[file_id] = _only((p for p in candidates if
-                                p.name.removeprefix("!").startswith(file_id + "_")
-                                and p.suffix.lower() == extension), file_id)
+        files[file_id] = _only(_coded_files(candidates, file_id, extension), file_id)
+    observations = _coded_files(candidates, "A10_01", ".csv")
+    if observations:
+        files["A10_01"] = _only(observations, "A10_01")
+    for path in sorted(p for p in candidates if p.suffix.lower() == ".dat"):
+        relative = path.relative_to(root).as_posix().encode("utf-8")
+        files["DAT_" + hashlib.sha256(relative).hexdigest()] = path
     for file_id, path in files.items():
-        if not path.is_file() or not path.resolve().is_relative_to(root):
-            raise ValueError(f"{file_id}: исходный файл отсутствует или вне папки комплекта.")
+        if not path.resolve().is_relative_to(root):
+            raise ValueError(f"{file_id}: исходный файл вне папки комплекта.")
     return files
+
+
+def _coded_files(candidates: list[Path], file_id: str, extension: str) -> list[Path]:
+    name = re.compile(rf"!?{file_id}(?:_.*)?")
+    return [path for path in candidates
+            if path.suffix.lower() == extension and name.fullmatch(path.stem)]
 
 
 def _dimensions(raw: str) -> tuple[float, float, float]:
@@ -159,7 +162,7 @@ def _check_requirements(data: bytes, part_id: str) -> None:
 
 
 def build_manifest(root: Path, *, part_id: str, as_of: datetime | None = None) -> DatasetManifest:
-    """Хеш версии зависит от ID и байтов файлов. Перенос папки и время запуска его не меняют."""
+    """Хеш версии зависит от ID и байтов файлов, где ID записи DAT включает её относительный путь."""
     root = Path(root).resolve()
     paths = _select_files(root, part_id)
     checked_bytes = {key: paths[key].read_bytes() for key in ("A02", "A03")}

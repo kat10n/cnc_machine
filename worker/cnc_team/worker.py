@@ -61,7 +61,7 @@ def _run(store: RunStore, job: RunRecord, fixture: Path) -> None:
         out = Path(temp) / "result"
         trace = out / "trace"
         trace.mkdir(parents=True)
-        files = RunFiles(root, manifest, out)
+        files = RunFiles(root, manifest, out, sketch_operations=None if job.include_sketches else ())
         roles = agents.bind(files)
         if job.mode == "fixture":
             roles = _fixture_roles(roles, context, fixture)

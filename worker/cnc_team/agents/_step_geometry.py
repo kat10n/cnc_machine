@@ -23,6 +23,7 @@ class Candidate:
     through: bool | None = None
     dimensions_mm: tuple[float, ...] | None = None
     corner_radius_mm: float | None = None
+    min_corner_radius_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -58,29 +59,32 @@ def _locators(faces):
 
 @dataclass
 class Bore:
-    x: float
-    y: float
+    axis: int
+    origin: Point
     radius: float
     low: float
     high: float
     faces: list
 
-    def same_band(self, x, y, radius, low, high):
-        return all(_close(a, b) for a, b in zip(
-            (self.x, self.y, self.radius, self.low, self.high), (x, y, radius, low, high)
-        ))
+    def coaxial(self, axis, origin):
+        return self.axis == axis and all(_close(self.origin[i], origin[i]) for i in range(3) if i != axis)
+
+
+def _point_at(origin, axis, value):
+    return tuple(value if i == axis else coord for i, coord in enumerate(origin))
 
 
 def _bore_bands(solid):
     groups = []
     for face in solid.faces:
-        if face.surface != "cylinder" or not face.inward or _axis_index(face.axis) != 2:
+        axis = _axis_index(face.axis)
+        if face.surface != "cylinder" or not face.inward or axis is None:
             continue
-        x, y = face.origin[:2]
-        low, high = face.box[2], face.box[5]
-        group = next((g for g in groups if g.same_band(x, y, face.radius, low, high)), None)
+        low, high = face.box[axis], face.box[axis + 3]
+        group = next((g for g in groups if g.coaxial(axis, face.origin) and _close(g.radius, face.radius)
+                      and _close(g.low, low) and _close(g.high, high)), None)
         if group is None:
-            group = Bore(x, y, face.radius, low, high, [])
+            group = Bore(axis, face.origin, face.radius, low, high, [])
             groups.append(group)
         group.faces.append(face)
     bores = []
@@ -92,45 +96,43 @@ def _bore_bands(solid):
         if height <= EPS or not isclose(sum(f.area for f in group.faces), complete_area,
                                        rel_tol=1e-6, abs_tol=EPS * group.radius):
             continue
-        z = (group.low + group.high) / 2
-        # A closed circular wall of an external boss has solid at its axis.
-        if solid.in_void(group.x, group.y, z):
+        if solid.in_void(*_point_at(group.origin, group.axis, (group.low + group.high) / 2)):
             bores.append(group)
     return bores
 
 
-def _clear_levels(solid, x, y, start, end, levels):
+def _clear_levels(solid, origin, axis, start, end, levels):
     if end - start <= EPS:
         return True
     heights = [start, *(h for h in levels if start + EPS < h < end - EPS), end]
-    return all(solid.in_void(x, y, (a + b) / 2) for a, b in zip(heights, heights[1:]))
+    return all(solid.in_void(*_point_at(origin, axis, (a + b) / 2)) for a, b in zip(heights, heights[1:]))
 
 
 def _shoulder(bore, other_bores, solid):
     for smaller in other_bores:
-        if smaller.radius >= bore.radius - EPS or not (_close(bore.x, smaller.x) and _close(bore.y, smaller.y)):
+        if smaller.radius >= bore.radius - EPS or not bore.coaxial(smaller.axis, smaller.origin):
             continue
         # A counterbore and pilot share an annular plane between the two walls.
         if _close(smaller.high, bore.low):
-            z, side = bore.low, "сверху"
+            level, upper = bore.low, True
         elif _close(smaller.low, bore.high):
-            z, side = bore.high, "снизу"
+            level, upper = bore.high, False
         else:
             continue
         wide_edges = set().union(*(f.edges for f in bore.faces))
         small_edges = set().union(*(f.edges for f in smaller.faces))
         for face in solid.faces:
-            if (face.surface == "plane" and _axis_index(face.axis) == 2
-                    and _close(face.box[2], z) and face.edges & wide_edges and face.edges & small_edges):
-                return side, face
+            if (face.surface == "plane" and _axis_index(face.axis) == bore.axis
+                    and _close(face.box[bore.axis], level) and face.edges & wide_edges and face.edges & small_edges):
+                return upper, face
     return None
 
 
 def _bore_candidates(solid, bores, levels, questions):
     for bore in bores:
-        x, y = bore.x, bore.y
-        low_open = _clear_levels(solid, x, y, solid.box[2], bore.low, levels)
-        high_open = _clear_levels(solid, x, y, bore.high, solid.box[5], levels)
+        axis = bore.axis
+        low_open = _clear_levels(solid, bore.origin, axis, solid.box[axis], bore.low, levels[axis])
+        high_open = _clear_levels(solid, bore.origin, axis, bore.high, solid.box[axis + 3], levels[axis])
         if not low_open and not high_open:
             questions.append(f"Уточните доступ к замкнутой цилиндрической полости: {_locators(bore.faces)}.")
             continue
@@ -141,19 +143,25 @@ def _bore_candidates(solid, bores, levels, questions):
         family = "hole"
         kind = "Сквозное отверстие" if through else "Глухое отверстие"
         if shoulder:
-            side, floor = shoulder
-            upper = side == "сверху"
+            upper, floor = shoulder
             family, kind, through = "counterbore", "Цековка со ступенью", False
             locator += f"; уступ: {floor.locator}"
         side = "Вход сверху" if upper else "Вход снизу"
+        if axis != 2:
+            side = f"Вход со стороны {'XY'[axis]}{'max' if upper else 'min'}"
         # The axis origin in STEP is arbitrary. Anchor the feature on the
         # actual entry rim instead. A pilot under a counterbore has two rims.
         entry = bore.high if upper else bore.low
-        yield Candidate(family, kind, side, locator, (round(x, 8), round(y, 8), round(entry, 8)),
-                        (0., 0., 1.), round(2 * bore.radius, 8), round(bore.high - bore.low, 8), through)
+        yield Candidate(family, kind, side, locator, tuple(round(v, 8) for v in _point_at(bore.origin, axis, entry)),
+                        _point_at((0., 0., 0.), axis, 1.), round(2 * bore.radius, 8), round(bore.high - bore.low, 8), through)
 
 
-def _plane_candidates(solid, bores, levels, covered):
+def _on_floor_boundary(wall, floor):
+    axis = _axis_index(wall.axis)
+    return any(_close(wall.box[axis], floor.box[i]) for i in (axis, axis + 3))
+
+
+def _plane_candidates(solid, bores, levels, covered, questions):
     box = solid.box
     hole_edges = set().union(*(f.edges for b in bores for f in b.faces))
     for face in solid.faces:
@@ -172,14 +180,14 @@ def _plane_candidates(solid, bores, levels, covered):
             yield Candidate("plane", "Базовая плоскость", side, face.locator, center,
                             tuple(round(v, 8) for v in face.axis))
             continue
-        if normal_axis != 2:
-            continue
-        neighbours = [f for f in solid.faces if f is not face and f.edges & face.edges]
         # Disks and annular shoulders bound axial features. Pockets or ledges
         # may themselves have a drilled floor, so exclude only all-bore rims.
         if face.edges and face.edges <= hole_edges:
             covered.add(face.locator)
             continue
+        if normal_axis != 2:
+            continue
+        neighbours = [f for f in solid.faces if f is not face and f.edges & face.edges]
         z = center[2]
         walls = [n for n in neighbours if (n.box[5] > z + EPS if sign > 0 else n.box[2] < z - EPS)]
         if not walls or not all(
@@ -193,7 +201,7 @@ def _plane_candidates(solid, bores, levels, covered):
         if not _close(min(rims), max(rims)):
             continue
         rim = rims[0]
-        if not _clear_levels(solid, center[0], center[1], min(z, rim), max(z, rim), levels):
+        if not _clear_levels(solid, center, 2, min(z, rim), max(z, rim), levels):
             continue
         extents = _size(face.box)[:2]
         outer_edges = []
@@ -204,6 +212,10 @@ def _plane_candidates(solid, bores, levels, covered):
                 outer_edges.append(f"{label}max")
         if len(outer_edges) == 4:
             # The entire stock face surrounding a raised boss is not a ledge.
+            continue
+        flat_walls = [w for w in walls if w.surface == "plane"]
+        if any(not _on_floor_boundary(wall, face) for wall in flat_walls):
+            questions.append(f"Уточните обработку сложного контура или островка на дне: {face.locator}.")
             continue
         upper = sign > 0
         side = "Открыт сверху" if upper else "Открыт снизу"
@@ -218,12 +230,18 @@ def _plane_candidates(solid, bores, levels, covered):
             yield Candidate("ledge", "Уступ", side, locator, center, depth_mm=depth, dimensions_mm=extents)
         else:
             radii = {round(w.radius, 8) for w in walls if w.surface == "cylinder" and _axis_index(w.axis) == 2}
-            corner_radius = radii.pop() if len(radii) == 1 else None
+            # Стыкующиеся перпендикулярные стенки образуют острый внутренний угол,
+            # даже когда остальные углы этого же кармана скруглены.
+            sharp = any(a.edges & b.edges for a in flat_walls for b in flat_walls
+                        if _axis_index(a.axis) == 0 and _axis_index(b.axis) == 1)
+            corner_radius = next(iter(radii)) if len(radii) == 1 and not sharp else None
+            min_radius = 0.0 if sharp else min(radii, default=None)
             kind = "Карман с плоским дном"
             if corner_radius is not None:
                 kind += f" и углами R{corner_radius:g}"
             yield Candidate("pocket", kind, side, locator, center, depth_mm=depth,
-                            through=False, dimensions_mm=extents, corner_radius_mm=corner_radius)
+                            through=False, dimensions_mm=extents, corner_radius_mm=corner_radius,
+                            min_corner_radius_mm=min_radius)
 
 
 def read_step(data: bytes) -> StepGeometry:
@@ -240,13 +258,13 @@ def read_step(data: bytes) -> StepGeometry:
         bounds = _size(solid.box)
         if min(bounds) <= EPS:
             raise ValueError("A01: у детали отсутствует один из трёх габаритов.")
-        levels = sorted({value for face in solid.faces for value in (face.box[2], face.box[5])})
+        levels = [sorted({v for f in solid.faces for v in (f.box[i], f.box[i + 3])}) for i in range(3)]
         body = Candidate("body", "Наружный габарит", "Готовая деталь", solid.locator,
                          _middle(solid.box), dimensions_mm=bounds)
         bores = _bore_bands(solid)
         questions = []
         covered = {face.locator for bore in bores for face in bore.faces}
-        candidates = (body, *_plane_candidates(solid, bores, levels, covered),
+        candidates = (body, *_plane_candidates(solid, bores, levels[2], covered, questions),
                       *_bore_candidates(solid, bores, levels, questions))
         unresolved = [face for face in solid.faces if face.locator not in covered]
         if unresolved:

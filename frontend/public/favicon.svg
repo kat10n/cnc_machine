@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ЧПУ.Технолог">
+  <rect width="32" height="32" rx="6" fill="#172024"/>
+  <g fill="none" stroke="#fff9ec" stroke-width="1.6" stroke-linejoin="round">
+    <path d="m16 6 10 6-10 6-10-6z"/><path d="m6 16 10 6 10-6M6 20l10 6 10-6"/>
+  </g>
+</svg>

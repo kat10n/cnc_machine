@@ -6,7 +6,10 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from cnc_team.intake import COMMON_DIR, COMMON_FORMATS, build_manifest, read_verified
+from cnc_team.intake import COMMON_FORMATS, build_manifest, read_verified
+
+
+COMMON_DIR = "00_Общие_материалы"
 
 
 def make_package(root: Path) -> Path:
@@ -59,14 +62,47 @@ class IntakeTest(unittest.TestCase):
     def test_rejects_ambiguous_inputs_wrong_part_and_naive_time(self):
         with self.assertRaisesRegex(ValueError, "часовой пояс"):
             build_manifest(self.root, part_id="NP-04", as_of=datetime(2026, 11, 28))
-        with self.assertRaisesRegex(ValueError, "не соответствует"):
+        with self.assertRaisesRegex(ValueError, "A03 для NP-03"):
             build_manifest(self.root, part_id="NP-03")
-        (self.root / COMMON_DIR / "A05_01_other.csv").touch()
-        with self.assertRaisesRegex(ValueError, "A05_01"):
+        (self.root / "A05_01_other.csv").touch()
+        with self.assertRaisesRegex(ValueError, "A05_01.*найдено 2"):
             build_manifest(self.root, part_id="NP-04")
 
     def test_requirements_really_belong_to_this_part(self):
         path = self.team / "NP-04_Требования.csv"
         path.write_text(path.read_text().replace("NP-04", "NP-01"))
         with self.assertRaisesRegex(ValueError, "A02, строка 2"):
+            build_manifest(self.root, part_id="NP-04")
+
+    def test_part_identity_survives_directory_rename_but_duplicate_assignment_is_ambiguous(self):
+        self.team.rename(self.root / "Контрольная деталь")
+        manifest = build_manifest(self.root, part_id="NP-04")
+        self.assertEqual(manifest.files["A01"].path, "Контрольная деталь/NP-04.step")
+        self.team.mkdir()
+        (self.team / "NP-04_Задание.docx").touch()
+        with self.assertRaisesRegex(ValueError, "A03 для NP-04.*найдено 2"):
+            build_manifest(self.root, part_id="NP-04")
+
+    def test_selects_inputs_by_filename_across_the_archive(self):
+        original = build_manifest(self.root, part_id="NP-04")
+        nested = self.root / "Входные данные" / "Справочники"
+        nested.parent.mkdir()
+        (self.root / COMMON_DIR).rename(nested)
+        (self.team / "NP-04.step").rename(nested.parent / "NP-04.STP")
+        (self.team / "NP-04_Требования.csv").rename(self.root / "NP-04_Требования.CSV")
+        (nested / "!A04_test.docx").rename(self.root / "A04.DOCX")
+
+        renamed = build_manifest(self.root, part_id="NP-04")
+        self.assertEqual(original.dataset_version, renamed.dataset_version)
+        self.assertEqual(renamed.files["A04"].path, "A04.DOCX")
+        self.assertEqual(renamed.files["A01"].path, "Входные данные/NP-04.STP")
+        self.assertEqual(renamed.files["A02"].path, "NP-04_Требования.CSV")
+
+        (nested / "!A10_01.CSV").write_bytes(b"observations")
+        (self.root / "A10_010.csv").touch()
+        with_observations = build_manifest(self.root, part_id="NP-04")
+        self.assertEqual(read_verified(self.root, with_observations, "A10_01"), b"observations")
+
+        (self.root / "NP-04_Требования.CSV").unlink()
+        with self.assertRaisesRegex(ValueError, "A02 для NP-04.*найдено 0"):
             build_manifest(self.root, part_id="NP-04")

@@ -3,11 +3,13 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from ..contracts import Feature, Inspection, Issue, Requirement, ReviewInput, SourceRef
+from ._geometry_requirements import center_offset_error, offset_reference, special_process
 
 
 ENGINEER_CODES = {
     "A02_INCOMPLETE", "A02_MISMATCH", "A02_UNSUPPORTED", "INSPECTION_MEANS_UNKNOWN",
-    "INSPECTION_RANGE", "INSPECTION_METHOD", "INSPECTION_UNCERTAINTY", "GEOMETRY_A02_MISMATCH",
+    "INSPECTION_RANGE", "INSPECTION_METHOD", "INSPECTION_UNCERTAINTY", "INSPECTION_RESOLUTION",
+    "GEOMETRY_A02_MISMATCH",
 }
 Catalog = dict[str, dict[str, str]]
 _NUMBER = r"\d+(?:[.,]\d+)?"
@@ -16,6 +18,11 @@ _ENVELOPE = re.compile(rf"({_NUMBER})\s*[×хx]\s*({_NUMBER})\s*[×хx]\s*({_NUM
 _UNCERTAINTY = re.compile(
     rf"\bрасширенная\s+(?:погрешность|неопредел[её]нность)(?:\s+в учебном примере)?"
     rf"\s*[:=]?\s*±?\s*({_NUMBER})\s*(мкм|мм)\b", re.I)
+_GRADUATION = re.compile(
+    rf"\b(?:шаг(?:\s+отсч[её]та)?|цена\s+деления)\s*[:=]?\s*([+-]?{_NUMBER})\s*(мм|мкм|mm|um|[µμ]m)\b", re.I)
+_SCALE_MM = {"mm": Decimal(1), "um": Decimal("0.001")}
+_STEP_DIAMETERS = {"диаметр ступени", "диаметр цековки"}
+_STEP_DEPTHS = {"глубина ступени", "глубина цековки", "глубина от низа", "глубина от нижней плоскости"}
 
 
 def _words(text: str) -> str:
@@ -88,19 +95,19 @@ def _geometry_error(req: Requirement, feature: Feature, row: dict[str, str], bou
     if _unit(req.unit) != "mm":
         return ""
     parameter = _words(req.parameter)
-    if parameter == "диаметр":
+    if parameter == "диаметр" or parameter in _STEP_DIAMETERS:
         value = feature.diameter_mm
-    elif parameter == "глубина от верха":
+    elif parameter == "глубина от верха" or parameter in _STEP_DEPTHS:
         value = feature.depth_mm
-    elif parameter in ("x центра", "y центра", "x оси", "y оси") and feature.center_mm is not None:
+    elif parameter in ("x центра", "y центра", "z центра", "x оси", "y оси", "z оси") and feature.center_mm is not None:
         coordinate = parameter[0]
-        axis = "xy".index(coordinate)
+        axis = "xyz".index(coordinate)
         # U01 совмещает начало системы модели с базами B по X и C по Y.
         # Размер от другой базы можно сверить лишь при явной общей привязке.
         position = row.get(coordinate + "_mm")
         if position and (req.nominal is None or not _number_agrees(position, _decimal(req.nominal))):
             return ""
-        origin_base = "B" if coordinate == "x" else "C"
+        origin_base = {"x": "B", "y": "C", "z": "A"}[coordinate]
         if not position and req.datum_ids != (origin_base,):
             return ""
         # Координата точки на наклонной оси зависит от сечения. Для неё нужна
@@ -147,6 +154,11 @@ def _method(req: Requirement, row: dict[str, str], instrument: dict[str, str]) -
             return "Измерить точки поверхности на КИМ и определить отклонение от плоскостности."
         if parameter == "диаметр":
             return "Построить цилиндр по точкам отверстия на КИМ и определить его диаметр."
+        if parameter in _STEP_DIAMETERS:
+            return "Построить цилиндр по точкам стенки ступени на КИМ и определить его диаметр."
+        if reference := offset_reference(req.parameter):
+            return (f"В системе баз A02 определить на КИМ центры {req.feature_id} и {reference} "
+                    "в плоскости XY. Вычислить смещение √(ΔX² + ΔY²) и сравнить с пределом.")
         if parameter.endswith((" оси", " центра")):
             return f"Определить на КИМ координату «{req.parameter}» относительно баз из A02."
         if parameter.startswith("радиус"):
@@ -187,6 +199,26 @@ def _range_error(req: Requirement, feature: Feature, instrument: dict[str, str],
     return ""
 
 
+def _resolution_error(req: Requirement, instrument: dict[str, str]) -> str:
+    unit = _unit(req.unit)
+    if req.lower is None or req.upper is None or unit not in _SCALE_MM:
+        return ""
+    graduation = _GRADUATION.search(f"{instrument['description']} {instrument['note']}")
+    if not graduation:
+        return ""
+    step = _decimal(graduation[1]) * _SCALE_MM[_unit(graduation[2])] / _SCALE_MM[unit]
+    width = _decimal(req.upper) - _decimal(req.lower)
+    if step <= 0:
+        return "Уточните шаг отсчёта прибора в A06. Требуется положительная величина."
+    if step <= width:
+        return ""
+    label = "мм" if unit == "mm" else "мкм"
+    step_text = format(step.normalize(), "f").replace(".", ",")
+    width_text = format(width.normalize(), "f").replace(".", ",")
+    return (f"Шаг отсчёта {step_text} {label} превышает поле допуска "
+            f"{width_text} {label}. Подтвердите подходящее средство контроля.")
+
+
 def _uncertainty_error(req: Requirement, instrument: dict[str, str]) -> str:
     """Проверяем, может ли интервал показания ±U целиком поместиться между пределами A02."""
     unit = _unit(req.unit)
@@ -195,8 +227,7 @@ def _uncertainty_error(req: Requirement, instrument: dict[str, str]) -> str:
     match = _UNCERTAINTY.search(f"{instrument['description']} {instrument['note']}")
     if not match:
         return ""
-    scale_mm = {"mm": Decimal(1), "um": Decimal("0.001")}
-    uncertainty = _decimal(match[1]) * scale_mm[_unit(match[2])] / scale_mm[unit]
+    uncertainty = _decimal(match[1]) * _SCALE_MM[_unit(match[2])] / _SCALE_MM[unit]
     low, high = _decimal(req.lower), _decimal(req.upper)
     if 2 * uncertainty <= high - low:
         return ""
@@ -248,8 +279,12 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
         if difference:
             issue("A02_MISMATCH", f"{key}: поле «{difference}» в сообщении расходится с A02.", "A02", key)
             continue
+        if special := special_process(row.get("feature_type", ""), row["locator"], req.parameter, row.get("note", "")):
+            issue("A02_UNSUPPORTED", f"{key}: подтвердите переход и контроль для «{special}».", "A02", key)
+            continue
         feature = features[req.feature_id]
-        geometry_error = _geometry_error(req, feature, row, request.geometry.bounds_mm)
+        geometry_error = (center_offset_error(req, features)
+                          or _geometry_error(req, feature, row, request.geometry.bounds_mm))
         if geometry_error:
             issue("GEOMETRY_A02_MISMATCH", geometry_error, "A02", key)
             continue
@@ -280,6 +315,11 @@ def plan_inspections(request: ReviewInput, machines: Catalog, operations: Catalo
         if not method:
             issue("INSPECTION_METHOD", f"{key}: подтвердите метод проверки «{req.parameter}» "
                   f"средством {instrument_id}.", request.resources_file, instrument_id, assigned.number)
+            continue
+        error = _resolution_error(req, instrument)
+        if error:
+            issue("INSPECTION_RESOLUTION", f"{key}, {instrument_id}: {error}", request.resources_file,
+                  instrument_id, assigned.number)
             continue
         error = _uncertainty_error(req, instrument)
         if error:

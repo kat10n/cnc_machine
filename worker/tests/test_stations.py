@@ -1,9 +1,11 @@
 """Выбор рабочего места по допускам, доступности и прогнозу."""
+from datetime import datetime
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
-from cnc_team.agents._stations import StationProblem, choose_station
+from cnc_team.agents._stations import StationProblem, active_machine_stops, choose_station
 from cnc_team.contracts import RouteInput
 
 
@@ -57,6 +59,24 @@ class StationTests(unittest.TestCase):
         self.assertIn("действующий отказ", broken.exception.issue.message)
         self.assertEqual("blocked", broken.exception.status)
 
+    def test_open_maintenance_interval_and_nonfailure_idle_time(self):
+        def event(machine, kind, start, end=""):
+            return dict(machine_id=machine, event_type=kind, started_at=start, ended_at=end)
+
+        now = datetime.fromisoformat("2026-11-28T12:00:00+03:00")
+        events = {
+            "E1": event("M01", "PLANNED_MAINT", "2026-11-28T09:00:00Z"),
+            "E2": event("M02", "FAILURE", "2026-11-28T09:01:00Z"),
+            "E3": event("M03", "OTHER_STOP", "2026-11-28T08:00:00Z"),
+            "E4": event("M04", "FAILURE", "2026-11-28T08:00:00Z", "2026-11-28T09:00:00Z"),
+        }
+        files = Mock()
+        files.manifest.files = {"A08", "A09"}
+        files.read.return_value = b"machine_id,timestamp,state,spindle_load_pct,spindle_temp_c,vibration_rms_mm_s\n"
+        with patch("cnc_team.agents._stations.read_table", return_value=events):
+            stops = active_machine_stops(files, now)
+        self.assertEqual({"M01": "E1"}, {station: stop.source.locator for station, stop in stops.items()})
+
     def test_equality_missing_threshold_and_missing_observations_require_engineer(self):
         self.risk("M02", status="insufficient_data")
         self.risk("M01", 0.5)
@@ -81,6 +101,22 @@ class StationTests(unittest.TestCase):
         with self.assertRaises(StationProblem) as error:
             self.choose()
         self.assertEqual("blocked", error.exception.status)
+
+    def test_side_setup_uses_machine_z_travel_and_checks_drawing_z_position(self):
+        self.op.update(operation_id="OP40", operation_name="Сверление отверстий", method="Сверление")
+        geometry = self.input["geometry"]
+        hole = next(f for f in geometry["features"] if f["feature_id"] == "H01")
+        hole.update(side="Вход со стороны Ymin", axis=[0., 1., 0.], center_mm=[17., 0., 6.])
+        coord = next(r for r in geometry["requirements"] if r["requirement_id"] == "RQ-18")
+        coord.update(parameter="Z оси", nominal=6., lower=5.98, upper=6.02)
+        # In the side setup, part Y is vertical and machining X/Y locates part X/Z.
+        self.machines["M01"]["capacity_z_mm"] = "40"
+        self.assertEqual("M02", self.choose(("H01",))[0])
+        self.machines["M01"]["capacity_z_mm"] = "190"
+        self.machines["M01"]["positioning_limit_mm"] = "0.03"
+        self.assertEqual("M02", self.choose(("H01",))[0])
+        self.machines["M01"]["positioning_limit_mm"] = "0.01"
+        self.assertEqual("M01", self.choose(("H01",))[0])
 
     def test_metrology_without_machine_risk(self):
         self.op.update(operation_id="OP80", operation_name="Итоговый контроль",

@@ -1,17 +1,22 @@
 """HTTP-контракт над очередью, снимками и результатами расчёта."""
 from contextlib import asynccontextmanager
+from io import BytesIO
 import json
 import mimetypes
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
+from zipfile import ZipFile, ZipInfo
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi_offline import FastAPIOffline
 from pydantic import BaseModel, Field
 from cnc_team import agents, contracts as c
+from cnc_team.agents import document_questions, _question_models
 from cnc_team.bundles import MAX_CHANGE, MAX_UPLOAD, read_availability
 from cnc_team.intake import DatasetManifest, read_verified
 from cnc_team.runtime import RunFiles, initial_requests
@@ -28,13 +33,19 @@ class RunResult(BaseModel):
     forecast: c.ForecastOutput | None = None
     operations: list[OperationView] = []
     documents: tuple[c.DocumentRef, ...] = ()
+    sketch_issues: tuple[c.Issue, ...] = ()
     issues: list[c.Issue] = []
     attempts: int = 0
 
 
 class RuleQuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
-    method: c.RuleQuestionMethod = "search"
+    method: Literal["search"] = "search"
+
+
+class DocumentQuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    scope: Literal["all", "A04", "A07"] = "all"
 
 
 def _fail(status: int, code: str, message: str):
@@ -71,6 +82,35 @@ def _response(response: Response, run: RunRecord) -> RunRecord:
     return run
 
 
+def _mount_web(app: FastAPI) -> None:
+    """Раздаёт собранный интерфейс на / и /assets, если сборка присутствует.
+
+    Без catch-all: экран восстанавливается по query-параметрам, поэтому API,
+    /health, /openapi.json и /docs остаются нетронутыми, а поставка без сборки
+    (например, при запуске только бэкенда) продолжает работать как раньше.
+    """
+    web_dir = Path(os.environ.get("CNC_WEB_DIR", Path(__file__).parent / "static"))
+    index = web_dir / "index.html"
+    if not index.is_file():
+        return
+
+    app.mount("/workplace-assets", StaticFiles(directory=web_dir), name="workplace-assets")
+    assets = web_dir / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def index_page() -> FileResponse:
+        return FileResponse(index, headers={"Cache-Control": "no-store"})
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon() -> FileResponse:
+        icon = web_dir / "favicon.svg"
+        if not icon.is_file():
+            raise HTTPException(404)
+        return FileResponse(icon)
+
+
 def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -79,8 +119,9 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                                     else os.environ.get("CNC_ALLOW_FIXTURES") == "1")
         yield
 
-    app = FastAPI(title="CNC Assistant", version="1", lifespan=lifespan,
-                  telemetry={"tracing": False, "metrics": False, "logs": False})
+    app = FastAPIOffline(title="CNC Assistant", version="1", lifespan=lifespan,
+                         swagger_ui_parameters={"validatorUrl": None},
+                         telemetry={"tracing": False, "metrics": False, "logs": False})
     prefix = "/api/v1/runs"
 
     @app.get("/health")
@@ -99,6 +140,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                part_id: Annotated[str, Form(pattern=r"^[\w-]+$", min_length=1, max_length=50)],
                revision: Annotated[str, Form(min_length=1, max_length=100)],
                mode: Annotated[Mode, Form()] = "live",
+               include_sketches: Annotated[bool, Form()] = False,
                idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None):
         if mode == "fixture" and not request.app.state.allow_fixtures:
             _fail(422, "FIXTURES_DISABLED", "Учебный режим отключён в конфигурации сервера.")
@@ -109,7 +151,8 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
             _fail(422, "INVALID_ARCHIVE", "Ожидается ZIP с комплектом участника.")
         try:
             run = request.app.state.store.enqueue(part_id=part_id, revision=revision.strip(),
-                                                 mode=mode, payload=payload, key=idempotency_key)
+                                                 mode=mode, payload=payload, key=idempotency_key,
+                                                 include_sketches=include_sketches)
         except RunConflict as exc:
             _fail(409, "IDEMPOTENCY_CONFLICT", str(exc))
         return _response(response, run)
@@ -136,7 +179,7 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
         packet, index = read_package(folder)
         return RunResult(run=job, context=ctx, job=packet.job, rules=packet.rules, forecast=packet.forecast,
                          attempts=summary["attempts"], operations=operation_views(packet, index),
-                         documents=index.documents)
+                         documents=index.documents, sketch_issues=index.sketch_issues)
 
     @app.post(prefix + "/{run_id}/rule-questions", response_model=c.RulesOutput)
     def ask_rule_question(run_id: UUID, payload: RuleQuestionRequest, request: Request):
@@ -155,6 +198,36 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                                              "question_method": payload.method})
         files = RunFiles(store.input_root(job), manifest, folder)
         return agents.bind(files).rules(rules_input)
+
+    def ask_document_question(run_id: UUID, payload: DocumentQuestionRequest, request: Request):
+        store = request.app.state.store
+        job = _job(store, run_id)
+        folder = _result_dir(store, job)
+        if job.status == "failed":
+            _fail(409, "RUN_FAILED", "Снимок документов недоступен.")
+        question = payload.question.strip()
+        if not question:
+            _fail(422, "EMPTY_QUESTION", "Введите вопрос технолога.")
+        manifest = DatasetManifest.model_validate_json((folder / "manifest.json").read_bytes())
+        files = RunFiles(store.input_root(job), manifest, folder)
+        items = []
+        for key in ("A04", "A07_01", "A07_02"):
+            if key in manifest.files and (payload.scope == "all" or key.startswith(payload.scope)):
+                try:
+                    raw = files.read(key)
+                except (ValueError, OSError):
+                    _fail(409, "SOURCE_CHANGED", "Нарушена целостность исходного файла.")
+                items.extend(document_questions.passages(key, raw))
+        if not items:
+            _fail(409, "SOURCE_NOT_FOUND", "Выбранные документы отсутствуют в снимке.")
+        try:
+            result = document_questions.answer(question, items)
+        except _question_models.SelectionError as exc:
+            _fail(503, "MODEL_ERROR", str(exc))
+        return {**result, "note": document_questions.NO_ANSWER if not result["evidence"] else None}
+
+    if os.environ.get("CNC_LOCAL_MODEL"):
+        app.post(prefix + "/{run_id}/document-questions")(ask_document_question)
 
     @app.post(prefix + "/{run_id}/recalculations", status_code=202, response_model=RunRecord)
     def recalculate(run_id: UUID, request: Request, response: Response, change: Annotated[UploadFile, File()],
@@ -194,18 +267,42 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
                           before_status=parent.status, after_status=job.status, issues=summary["issues"],
                           availability_changes=read_availability((out.parent / "change.csv").read_bytes()))
 
-    @app.get(prefix + "/{run_id}/artifacts/{artifact_id}", response_class=FileResponse)
-    def artifact(run_id: UUID, artifact_id: str, request: Request):
+    def published_documents(run_id: UUID, request: Request):
         store = request.app.state.store
         job = _job(store, run_id)
         folder = _result_dir(store, job)
         if job.status != "completed":
             _fail(404, "ARTIFACT_NOT_FOUND", "У запуска нет опубликованного комплекта карт.")
         _, index = read_package(folder)
-        file = (folder / artifact_id).resolve()
-        if (file.parent != folder.resolve() or not file.is_file()
-                or not any(doc.artifact_id == artifact_id for doc in index.documents)):
+        return job, folder, [doc.artifact_id for doc in index.documents]
+
+    def document_path(folder: Path, name: str) -> Path:
+        file = (folder / name).resolve()
+        if file.parent != folder.resolve() or file.name != name or "\\" in name or not file.is_file():
+            _fail(404, "ARTIFACT_NOT_FOUND", "Файл опубликованного документа недоступен.")
+        return file
+
+    @app.get(prefix + "/{run_id}/documents.zip", response_class=Response,
+             responses={200: {"content": {"application/zip": {}}}})
+    def documents_archive(run_id: UUID, request: Request):
+        job, folder, names = published_documents(run_id, request)
+        if not names:
+            _fail(404, "ARTIFACT_NOT_FOUND", "У запуска нет опубликованных документов.")
+        output = BytesIO()
+        with ZipFile(output, "w") as archive:
+            for name in sorted(names):
+                # A fixed ZIP timestamp keeps repeated downloads byte-identical.
+                archive.writestr(ZipInfo(name), document_path(folder, name).read_bytes())
+        filename = quote(f"{job.part_id}-{run_id}.zip", safe="")
+        return Response(output.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+
+    @app.get(prefix + "/{run_id}/artifacts/{artifact_id}", response_class=FileResponse)
+    def artifact(run_id: UUID, artifact_id: str, request: Request):
+        _, folder, names = published_documents(run_id, request)
+        if artifact_id not in names:
             _fail(404, "ARTIFACT_NOT_FOUND", "Документ не найден в описи запуска.")
+        file = document_path(folder, artifact_id)
         return FileResponse(file, filename=file.name)
 
     @app.get(prefix + "/{run_id}/sources/{file_id}")
@@ -240,6 +337,8 @@ def create_app(root: Path | None = None, *, allow_fixtures: bool | None = None) 
             _fail(409, "SOURCE_CHANGED", "Нарушена целостность исходного файла.")
         return Response(data, media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+    _mount_web(app)
 
     return app
 

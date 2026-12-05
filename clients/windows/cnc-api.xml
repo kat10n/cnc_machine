@@ -1,0 +1,22 @@
+<service>
+  <id>CncAssistantApi</id>
+  <name>CNC Assistant API</name>
+  <description>Serves WebUI and the local CNC API.</description>
+  <executable>%BASE%\python\python.exe</executable>
+  <arguments>-m uvicorn api.main:app --host 127.0.0.1 --port 8000</arguments>
+  <workingdirectory>%BASE%\app</workingdirectory>
+  <env name="CNC_DATA_DIR" value="%ProgramData%\CNC Assistant\data" />
+  <env name="CNC_WEB_DIR" value="%BASE%\app\static" />
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+  <startmode>Automatic</startmode>
+  <stoptimeout>20 sec</stoptimeout>
+  <logpath>%ProgramData%\CNC Assistant\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+  <onfailure action="restart" delay="10 sec" />
+</service>

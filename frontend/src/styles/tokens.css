@@ -1,0 +1,105 @@
+/*
+ * Дизайн-токены. Палитра собрана вокруг корпоративного красного Т1:
+ * холодный графит для текста, тёплый светлый фон, красный — единственный акцент
+ * для главных действий и выбранных состояний.
+ *
+ * Всё локально: ни шрифтов, ни иконок, ни картинок с внешних CDN.
+ */
+
+:root {
+  /* Бренд */
+  --t1-red: #e30613;
+  --t1-red-strong: #c00510;
+  --t1-red-press: #a3040d;
+  --t1-red-soft: #fdecec;
+  --t1-red-line: #f7c9cb;
+
+  /* Нейтральные */
+  --ink: #14161a;
+  --ink-2: #33373f;
+  --ink-3: #5b6068;
+  --ink-muted: #7b8088;
+  --ink-faint: #9aa0a8;
+
+  --paper: #f6f6f4;
+  --surface: #ffffff;
+  --surface-2: #fbfbf9;
+  --surface-sunken: #f1f1ee;
+
+  --line: #e4e4df;
+  --line-strong: #d2d2cb;
+  --line-faint: #ededea;
+
+  /* Семантика состояний */
+  --ok: #1c7a4b;
+  --ok-soft: #e8f4ee;
+  --ok-line: #bfe0cd;
+
+  --warn: #a86700;
+  --warn-soft: #fdf3e3;
+  --warn-line: #f0d9b0;
+
+  --danger: #c00510;
+  --danger-soft: #fdecec;
+  --danger-line: #f3c4c6;
+
+  --info: #1f5fa8;
+  --info-soft: #eaf1fa;
+  --info-line: #c6d9ef;
+
+  --neutral-soft: #efefec;
+  --neutral-line: #dcdcd6;
+
+  /* Типографика */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", monospace;
+
+  --text-xs: 0.6875rem;   /* 11 */
+  --text-sm: 0.8125rem;   /* 13 */
+  --text-base: 0.875rem;  /* 14 */
+  --text-md: 0.9375rem;   /* 15 */
+  --text-lg: 1.0625rem;   /* 17 */
+  --text-xl: 1.375rem;    /* 22 */
+  --text-2xl: 1.75rem;    /* 28 */
+  --text-3xl: 2.25rem;    /* 36 */
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  /* Геометрия: шаг 4 px */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+  --s-16: 64px;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgb(20 22 26 / 4%);
+  --shadow-sm: 0 1px 3px rgb(20 22 26 / 6%), 0 1px 2px rgb(20 22 26 / 4%);
+  --shadow-md: 0 8px 24px rgb(20 22 26 / 8%), 0 2px 6px rgb(20 22 26 / 4%);
+  --shadow-lg: 0 24px 64px rgb(20 22 26 / 14%), 0 4px 12px rgb(20 22 26 / 6%);
+
+  --ring: 0 0 0 3px rgb(227 6 19 / 18%);
+  --ring-neutral: 0 0 0 3px rgb(20 22 26 / 10%);
+
+  --header-h: 64px;
+  --panel-w: 420px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+}

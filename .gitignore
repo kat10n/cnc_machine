@@ -12,3 +12,4 @@ local-data/
 /.venv
 /local-data
 /runs
+node_modules/

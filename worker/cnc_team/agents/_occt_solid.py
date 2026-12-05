@@ -106,9 +106,13 @@ class Solid:
         solids = list(_explore(shape, TopAbs_ShapeEnum.TopAbs_SOLID))
         if len(solids) != 1:
             raise ValueError(f"A01: требуется одно твёрдое тело, найдено {len(solids)}.")
+        if TopExp_Explorer(shape, TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_SOLID).More():
+            raise ValueError("A01: кроме твёрдого тела найдены отдельные поверхности. "
+                             "Уточните состав детали или передайте одну замкнутую модель.")
         solid = TopoDS.Solid(solids[0])
         if not BRepCheck_Analyzer(solid).IsValid():
             raise ValueError("A01: требуется сверка целостности топологии STEP.")
+        self.shape = solid
         self.box = _bounds(solid)
         addresses = _StepAddresses(reader, data)
         self.locator = addresses.source(solid, "твёрдое тело 1 при переносе STEP")
@@ -118,12 +122,14 @@ class Solid:
         edges = EdgeMap()
         TopExp.MapShapes_s(solid, TopAbs_ShapeEnum.TopAbs_EDGE, edges)
         self.faces = []
+        self.topological_faces = []
         for index, item in enumerate(_explore(solid, TopAbs_ShapeEnum.TopAbs_FACE), start=1):
             face = TopoDS.Face(item)
             surface = BRepAdaptor_Surface(face, True)
             kind = surface.GetType()
             edge_ids = frozenset(edges.FindIndex(e) for e in _explore(face, TopAbs_ShapeEnum.TopAbs_EDGE))
             locator = addresses.source(face, f"грань B-rep {index} при переносе STEP")
+            self.topological_faces.append((locator, face))
             common = dict(locator=locator, box=_bounds(face), edges=edge_ids)
             if kind == GeomAbs_SurfaceType.GeomAbs_Plane:
                 plane = surface.Plane()

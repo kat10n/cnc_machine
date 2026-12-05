@@ -68,6 +68,35 @@ class ToolSelectionTests(unittest.TestCase):
         self.resources["T05"].update(diameter_mm="10", work_length_mm="15")
         self.check_issue("TOOL_GEOMETRY")
 
+    def test_axial_reach_includes_the_counterbore_cut_later(self):
+        hole = next(f for f in self.request.geometry.features if f.feature_id in self.op.feature_ids)
+        hole = hole.model_copy(update={"depth_mm": 12.0})
+        x, y, _ = hole.center_mm
+        step = hole.model_copy(update={"feature_id": "CB1", "kind": "Цилиндрическая ступень",
+            "side": "Вход снизу", "center_mm": (x, y, 0.0), "diameter_mm": 14.0, "through": False, "depth_mm": 3.0})
+        geom = self.request.geometry.model_copy(update={"features": (hole, step)})
+        self.request = self.request.model_copy(update={"geometry": geom})
+        self.assertIn("глубина 15 мм", self.select().description)
+        self.resources["T05"]["work_length_mm"] = "13"
+        self.check_issue("TOOL_GEOMETRY")
+
+    def test_pocket_without_a_drawing_radius_still_uses_its_step_profile(self):
+        p = next(f for f in self.request.geometry.features if f.feature_id == "P01")
+        self.op = next(op for op in self.request.route.operations if op.operation_code == "OP30")
+        self.row.update(operation_id="OP30", transition_id="P30B", action="Обработать стенки кармана", tool_id="T02")
+        self.resources["T02"] = dict(self.resources["T05"], resource_id="T02", description="Концевая фреза",
+                                     diameter_mm="8")
+        self.modes["RES_REAM"]["tool_id"] = "T02"
+        for radius in (0.0, 2.0, 5.0):
+            with self.subTest(radius=radius):
+                feature = p.model_copy(update={"min_corner_radius_mm": radius})
+                geom = self.request.geometry.model_copy(update={"features": (feature,), "requirements": ()})
+                self.request = self.request.model_copy(update={"geometry": geom})
+                if radius < 4:
+                    self.check_issue("TOOL_GEOMETRY")
+                else:
+                    self.assertEqual("T02", self.select().tool_id)
+
     def test_manual_deburring_keeps_plate_setup_and_empty_cutting_values(self):
         self.op = next(op for op in self.request.route.operations if op.operation_code == "OP75")
         self.row.update(transition_id="P75A", operation_id="OP75", action="Снять заусенцы",
