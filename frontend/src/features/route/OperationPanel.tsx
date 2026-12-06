@@ -1,8 +1,9 @@
+import { FileLink } from '../../components/FilePreview';
 import { artifactUrl } from '../../api/client';
 import type { Issue, OperationView, Requirement } from '../../api/types';
 import { formatLimits, probability, text, withUnit } from '../../lib/format';
 import { documentTitle, DOCUMENT_SHORT } from '../../lib/documents';
-import { IconAlert, IconCheck, IconDownload, IconInfo, IconMachine } from '../../components/Icons';
+import { IconAlert, IconCheck, IconDoc, IconInfo, IconMachine } from '../../components/Icons';
 import { SourceLink, SourceList } from '../../components/SourceLink';
 import { issuesForOperation } from './RouteTable';
 
@@ -240,7 +241,7 @@ export function OperationPanel({ runId, view, issues }: Props) {
           {view.documents.length ? (
             <div className="doc-list">
               {view.documents.map((doc) => (
-                <a
+                <FileLink
                   key={doc.artifact_id}
                   className="doc"
                   href={artifactUrl(runId, doc.artifact_id)}
@@ -257,9 +258,9 @@ export function OperationPanel({ runId, view, issues }: Props) {
                     </span>
                   </span>
                   <span className="btn btn--quiet" aria-hidden="true">
-                    <IconDownload size={14} />
+                    <IconDoc size={14} />
                   </span>
-                </a>
+                </FileLink>
               ))}
             </div>
           ) : (

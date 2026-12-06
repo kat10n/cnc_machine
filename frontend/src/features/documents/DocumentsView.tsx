@@ -1,7 +1,8 @@
+import { FileLink } from '../../components/FilePreview';
 import { artifactUrl } from '../../api/client';
 import type { DocumentRef, Issue } from '../../api/types';
 import { documentTitle, DOCUMENT_SHORT, sharedDocument } from '../../lib/documents';
-import { IconDownload } from '../../components/Icons';
+import { IconDoc } from '../../components/Icons';
 import { EmptyState } from '../../components/States';
 import { DownloadAll } from './DownloadAll';
 
@@ -50,12 +51,10 @@ export function DocumentsView({
               </div>
               <div className="doc-list">
                 {shared.map((doc) => (
-                  <a
+                  <FileLink
                     key={doc.artifact_id}
                     className="doc"
                     href={artifactUrl(runId, doc.artifact_id)}
-                    target="_blank"
-                    rel="noreferrer"
                   >
                     <span className="doc__icon" aria-hidden="true">
                       {DOCUMENT_SHORT[doc.kind] ?? 'ДОК'}
@@ -67,9 +66,9 @@ export function DocumentsView({
                       )}
                     </span>
                     <span className="btn btn--quiet">
-                      <IconDownload size={14} /> Скачать
+                      <IconDoc size={14} /> Открыть
                     </span>
-                  </a>
+                  </FileLink>
                 ))}
               </div>
             </>
@@ -82,12 +81,10 @@ export function DocumentsView({
               </div>
               <div className="doc-list">
                 {perOperation.map((doc) => (
-                  <a
+                  <FileLink
                     key={doc.artifact_id}
                     className="doc"
                     href={artifactUrl(runId, doc.artifact_id)}
-                    target="_blank"
-                    rel="noreferrer"
                   >
                     <span className="doc__icon" aria-hidden="true">
                       {DOCUMENT_SHORT[doc.kind] ?? 'ДОК'}
@@ -99,9 +96,9 @@ export function DocumentsView({
                       </span>
                     </span>
                     <span className="btn btn--quiet">
-                      <IconDownload size={14} /> Скачать
+                      <IconDoc size={14} /> Открыть
                     </span>
-                  </a>
+                  </FileLink>
                 ))}
               </div>
             </>

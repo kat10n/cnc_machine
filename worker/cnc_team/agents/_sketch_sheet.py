@@ -1,4 +1,4 @@
-"""Векторный лист карты эскизов по учебной форме A07_01."""
+"""Векторный альбомный лист карты эскизов для операций из комплекта A07_01."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Literal
 from docx import Document
 from docx.oxml.ns import qn
 from docx.table import Table
-from reportlab.lib.colors import HexColor, black, white
+from reportlab.lib.colors import black, white
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -158,25 +159,56 @@ def _wrap(value: str, size: float, width: float) -> list[str]:
     return lines
 
 
-def _rectangle(canvas: Canvas, panel: _Panel, fill=None) -> None:
-    if fill is not None:
-        canvas.setFillColor(fill)
+def _frame(canvas: Canvas, plan: SketchPlan, filename: str, pages: int, scale: str, drawing_name: str) -> None:
+    # Form coordinates are in millimetres from the upper left of the sheet.
+    height = landscape(A4)[1]
+    def line(x1, y1, x2, y2):
+        canvas.line(x1 * mm, height - y1 * mm, x2 * mm, height - y2 * mm)
+
+    def label(x, y, value, width, size=9):
+        _text(canvas, x * mm, height - y * mm, value, size, max_width=width * mm)
+
     canvas.setStrokeColor(black)
-    canvas.setLineWidth(.5)
-    canvas.rect(panel.x, panel.y, panel.width, panel.height, fill=int(fill is not None))
-
-
-def _header(canvas: Canvas, form: SheetForm, plan: SketchPlan, scale_label: str) -> None:
-    width, height = form.page_size
-    y = height - form.top - form.heading_size
-    _text(canvas, form.left, y, form.title, form.heading_size, bold=True)
-    label = f"КЭ-{plan.operation.number}"
-    _text(canvas, width - form.right - pdfmetrics.stringWidth(label, _BOLD, form.heading_size),
-          y, label, form.heading_size, bold=True)
-    transitions = ", ".join(f"{index:02} ({step.transition_code})" for index, step in enumerate(plan.transitions, 1))
-    metadata = (f"Деталь {plan.part_id}    № операции {plan.operation.number} ({plan.operation.operation_code})"
-                f"    № перехода {transitions}    Масштаб {scale_label}")
-    _text(canvas, form.left, y - 23, metadata, form.normal_size, max_width=width - form.left - form.right)
+    canvas.setLineWidth(.9)
+    canvas.rect(5 * mm, 5 * mm, 287 * mm, 185 * mm)
+    canvas.setLineWidth(.45)
+    for y in (28, 41, 50, 196):
+        line(5, y, 292, y)
+    for x in (154, 214, 261, 277):
+        line(x, 20, x, 28)
+    for x in (102, 143, 203, 245):
+        line(x, 28, x, 41)
+    for x in (28, 65, 102, 248, 271):
+        line(x, 196, x, 205)
+    for x in (28, 65, 102):
+        line(x, 28, x, 50)
+    for y in (32, 36, 45):
+        line(5, y, 102, y)
+    for x in (258, 272):
+        line(x, 41, x, 50)
+    for left, right, top, columns in ((5, 81, 8, (23, 45, 65)),
+                                       (131, 211, 12, (142, 175)),
+                                       (211, 292, 4, (221, 256, 277))):
+        for x in (left, *columns, right):
+            line(x, top, x, 20)
+        for y in range(top, 20, 4):
+            line(left, y, right, y)
+    for y, name in ((11, "Дубл."), (15, "Взам."), (19, "Подл."), (31, "Разраб."), (49, "Н. контр.")):
+        label(6, y, name, 20, 7)
+    label(88, 12, "ГОСТ 3.1105-2011", 40)
+    label(88, 17, "Форма 7", 40)
+    label(146, 36, plan.part_id, 54, 11)
+    label(262, 26, str(canvas.getPageNumber()), 12)
+    label(279, 26, str(pages), 11)
+    label(114, 47, drawing_name, 130)
+    label(259, 47, plan.operation.workstation_id, 12)
+    label(274, 47, plan.operation.number, 16)
+    label(10, 57, f"Операция {plan.operation.number}. {plan.operation_name}", 236, 12)
+    label(256, 57, f"М {scale}", 33, 12)
+    label(6, 202, "КЭ", 20)
+    label(29, 202, "Карта эскизов", 35)
+    label(249, 202, filename, 21, 7)
+    label(272, 202, plan.revision, 18, 7)
 
 
 def _bounds(paths: tuple[Path2D, ...]) -> tuple[float, float, float, float] | None:
@@ -289,9 +321,9 @@ def _dimension(canvas: Canvas, mark: Distance, panel: _Panel, transform) -> None
     if horizontal:
         x, y = (a[0] + b[0] - width) / 2, outer + 3.5
     else:
-        outside_left = outer - width - 4
-        x = outside_left if sign < 0 and outside_left > panel.x + 4 else outer + 4
-        y = (a[1] + b[1]) / 2 - 3
+        canvas.translate(outer - 3, (a[1] + b[1]) / 2)
+        canvas.rotate(90)
+        x, y = -width / 2, 0
     canvas.setFillColor(white)
     canvas.rect(x - 1.5, y - 1.4, width + 3, 12, stroke=0, fill=1)
     if stacked:
@@ -356,11 +388,23 @@ def _measurements(plan: SketchPlan, view: SheetView, *, section: bool) -> tuple[
     if section:
         if len(plan.features) == 1 and (value := values.get("diameter")):
             result.append(Distance((left, top), (right, top), value, "x"))
+        if plan.operation.operation_code == "OP30" and (value := values.get("roughness")):
+            result.append(Leader(((left + right) / 2, bottom), f"Ra {value}", "left"))
         if value := values.get("depth"):
             result.append(Distance((right, bottom), (right, top), value, "y"))
         if value := values.get("z"):
             result.append(Distance((left, bottom), (left, top), value, "y", "min"))
     else:
+        if plan.operation.operation_code == "OP30" and len(plan.features) == 1:
+            outer_left, outer_bottom, outer_right, _ = _view_bounds(view)
+            cx, cy = (left + right) / 2, (bottom + top) / 2
+            # Only dimension from an outline edge when A02 and STEP agree on that origin.
+            for dim in plan.dimensions:
+                nominal = dim.requirement.nominal
+                if dim.role == "x" and dim.requirement.datum_ids and abs(cx - outer_left - nominal) < .02:
+                    result.append(Distance((outer_left, outer_bottom), (cx, cy), dim.value, "x", "min"))
+                if dim.role == "y" and dim.requirement.datum_ids and abs(cy - outer_bottom - nominal) < .02:
+                    result.append(Distance((outer_right, outer_bottom), (cx, cy), dim.value, "y"))
         if value := values.get("width"):
             result.append(Distance((left, top), (right, top), value, "x"))
         if value := values.get("length"):
@@ -451,53 +495,32 @@ def _notes(plan: SketchPlan, operation_card: str, width: float, size: float) -> 
     return lines
 
 
-def _finish_page(canvas: Canvas, form: SheetForm) -> None:
-    label = str(canvas.getPageNumber())
-    width = pdfmetrics.stringWidth(label, _REGULAR, 10)
-    _text(canvas, (form.page_size[0] - width) / 2, form.footer, label, 10)
-    canvas.showPage()
-
-
 def write_sheet(path: Path, *, form: SheetForm, plan: SketchPlan,
-                views: tuple[SheetView, ...], operation_card: str) -> None:
-    """Заполняет общую рамку поля эскиза по выданной учебной форме."""
+                views: tuple[SheetView, ...], operation_card: str, drawing_name: str = "") -> None:
+    """Рисует виды и размеры операции на альбомном листе карты эскизов."""
     if not 1 <= len(views) <= 2:
         raise ValueError("Для карты эскизов нужен один вид или вид и сечение.")
     _register_fonts()
-    width, height = form.page_size
-    body_width = width - form.left - form.right
-    field_width = min(form.field_width, body_width)
-    x = form.left + (body_width - field_width) / 2
-    field_top = height - form.top - form.heading_size - 38
-    strip_height = form.normal_size + 7
-    drawing_height = max(form.field_min_height, min(275, field_top - strip_height - form.bottom - 110))
-    field = _Panel(x, field_top - strip_height - drawing_height, field_width, drawing_height)
-    view_width = (field.width - 12) / len(views)
-    panels = tuple(_Panel(x + 6 + i * view_width, field.y + 20, view_width, drawing_height - 30)
+    size = landscape(A4)
+    panel_width = 279 * mm / len(views)
+    panels = tuple(_Panel(9 * mm + i * panel_width, 44 * mm, panel_width, 105 * mm)
                    for i in range(len(views)))
     scale, scale_label = _shared_scale(panels, views)
-    canvas = Canvas(str(path), pagesize=form.page_size, pageCompression=1, invariant=1)
-    canvas.setTitle(f"КЭ-{plan.operation.number} {plan.part_id} | {plan.operation_name}")
-    _header(canvas, form, plan, scale_label)
-    fill = HexColor(f"#{form.field_fill}") if form.field_fill else None
-    _rectangle(canvas, _Panel(x, field.top, field.width, strip_height), fill)
-    _text(canvas, x + 6, field.top + 5.5, form.field_title, form.normal_size, bold=True)
-    _rectangle(canvas, field)
-    for index, (panel, view) in enumerate(zip(panels, views, strict=True)):
-        _draw_view(canvas, panel, view, plan, scale, section=bool(index))
-    canvas.setLineWidth(1.6)
-    canvas.line(x + 10, field.y + 10.5, x + 28, field.y + 10.5)
-    _text(canvas, x + 34, field.y + 7, f"Обрабатываемая поверхность. {plan.surface_description}.",
-          10.5, max_width=field.width - 45)
-    note_size = 11.5
-    y = field.y - 19
-    for line in _notes(plan, operation_card, body_width, note_size):
-        if y < form.bottom:
-            _finish_page(canvas, form)
-            _header(canvas, form, plan, scale_label)
-            _text(canvas, form.left, field_top - 2, "Примечание (продолжение)", form.normal_size, bold=True)
-            y = field_top - 23
-        _text(canvas, form.left, y, line, note_size, max_width=body_width)
-        y -= 15
-    _finish_page(canvas, form)
+    notes = _notes(plan, operation_card, 277 * mm, 9)
+    pages = [notes[:7]]
+    for offset in range(7, len(notes), 30):
+        pages.append(notes[offset:offset + 30])
+    canvas = Canvas(str(path), pagesize=size, pageCompression=1, invariant=1)
+    canvas.setTitle(f"{form.title} · {plan.part_id} · {plan.operation.number}")
+    for index, lines in enumerate(pages):
+        _frame(canvas, plan, path.name, len(pages), scale_label, drawing_name)
+        y = 142 * mm
+        if index == 0:
+            for i, (panel, view) in enumerate(zip(panels, views, strict=True)):
+                _draw_view(canvas, panel, view, plan, scale, section=bool(i))
+            y = 38 * mm
+        for line in lines:
+            _text(canvas, 10 * mm, y, line, 9, max_width=277 * mm)
+            y -= 10.5
+        canvas.showPage()
     canvas.save()

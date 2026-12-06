@@ -92,7 +92,8 @@ def write_sketches(request: ExportInput, files: RunFiles,
             temporary = Path(stage) / artifact
             try:
                 plan = build_plan(request, operation, operation_names[operation.operation_code])
-                write_sheet(temporary, form=form, plan=plan, views=_views(plan, model), operation_card=f"{prefix}.docx")
+                write_sheet(temporary, form=form, plan=plan, views=_views(plan, model), operation_card=f"{prefix}.docx",
+                            drawing_name=files.manifest.job.drawing_name)
                 temporary.replace(files.output_dir / artifact)
             except Exception as exc:
                 log.exception("Не удалось оформить КЭ для операции %s", operation.number)

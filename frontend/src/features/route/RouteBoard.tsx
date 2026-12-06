@@ -1,6 +1,7 @@
+import { FileLink } from '../../components/FilePreview';
 import type { OperationView, RunResult } from '../../api/types';
 import { artifactUrl } from '../../api/client';
-import { IconArrowRight, IconDoc, IconDownload, IconMachine } from '../../components/Icons';
+import { IconArrowRight, IconDoc, IconMachine } from '../../components/Icons';
 import { documentTitle } from '../../lib/documents';
 import { withUnit } from '../../lib/format';
 import { operationKey } from './RouteTable';
@@ -133,12 +134,12 @@ export function RouteBoard({
           </header>
           <div className="route-documents">
             {routeDocuments.map(doc => (
-              <a key={doc.artifact_id} href={artifactUrl(result.run.run_id, doc.artifact_id)}>
+              <FileLink key={doc.artifact_id} href={artifactUrl(result.run.run_id, doc.artifact_id)}>
                 <IconDoc size={21} />
                 <span>{documentTitle(doc.kind, doc.section)}{doc.kind !== 'route_card' && ` · ${doc.operation_numbers.join(', ')}`}</span>
                 <span className="file-format">{doc.artifact_id.split('.').pop()?.toUpperCase()}</span>
-                <IconDownload size={19} />
-              </a>
+                <IconArrowRight size={19} />
+              </FileLink>
             ))}
           </div>
           {result.sketch_issues?.map(issue => (

@@ -1,3 +1,4 @@
+import { FileLink } from '../../components/FilePreview';
 import { useEffect, useState } from 'react';
 import type { Comparison, OperationView } from '../../api/types';
 import { SourceLink } from '../../components/SourceLink';
@@ -73,9 +74,9 @@ export function ComparisonView({ comparison: c, runId, onOpenRun }: Props) {
                               d.operation_numbers.includes(view.operation.number),
                             );
                             return doc && (
-                              <a key={id} href={artifactUrl(id, doc.artifact_id)}>
+                              <FileLink key={id} href={artifactUrl(id, doc.artifact_id)}>
                                 {label} ОК {view?.operation.number} ↗
-                              </a>
+                              </FileLink>
                             );
                           })}
                         </details>

@@ -451,3 +451,13 @@
 @media (max-width: 360px) {
   .wordmark i { display: none; }
 }
+
+.work-dialog.file-preview { width: min(1120px, 96vw); max-height: 94dvh; }
+.file-preview::backdrop { backdrop-filter: blur(3px); }
+.file-preview h2 { overflow-wrap: anywhere; }
+.preview-body { height: min(68dvh, 830px); overflow: auto; background: #f3f4f1; }
+.preview-body iframe { display: block; border: 0; width: 100%; height: 100%; }
+.preview-body img { display: block; max-width: 100%; margin: auto; }
+.preview-body pre, .preview-body p { padding: 12px; margin: 0; }
+.preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-preview footer { display: flex; justify-content: flex-end; padding-top: 12px; }

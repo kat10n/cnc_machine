@@ -1,3 +1,4 @@
+import { FileLink } from './components/FilePreview';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, errorText, sourceUrl } from './api/client';
 import type { RunRecord, ViewKind } from './api/types';
@@ -230,13 +231,13 @@ function Workspace() {
                     <span className="file-format">ZIP</span>
                   </div>
                   {run.parent_run_id && (
-                    <a className="file-line" href={sourceUrl(run.run_id, 'A10_03')}>
+                    <FileLink className="file-line" href={sourceUrl(run.run_id, 'A10_03')}>
                       <IconDoc size={23} />
                       <div>
                         <strong>Изменение условий</strong>
                       </div>
                       <span className="file-format">CSV</span>
-                    </a>
+                    </FileLink>
                   )}
                   <ChangeDialog key={run.run_id} parent={run} onCreated={created} />
                 </section>
