@@ -11,7 +11,7 @@ dependencies = ["pydantic>=2.7,<3", "python-docx>=1.1.2,<2", "filelock>=3.16,<4"
 
 [project.optional-dependencies]
 geometry = ["cadquery-ocp-novtk==8.0.1.1.0"]
-sketch = ["cadquery-ocp-novtk==8.0.1.1.0", "reportlab>=4.4,<5"]
+sketch = ["cadquery-ocp-novtk==8.0.1.1.0", "reportlab>=4.4,<5", "pypdf>=5,<7"]
 postgres = ["psycopg[binary]>=3.1,<4"]
 telemetry = ["numpy>=1.26,<3"]
 forecast-training = ["numpy>=1.26,<3"]
@@ -20,4 +20,4 @@ forecast-training = ["numpy>=1.26,<3"]
 include = ["cnc_team*"]
 
 [tool.setuptools.package-data]
-"cnc_team.agents" = ["forecast_model.json"]
+"cnc_team.agents" = ["forecast_model.json", "fonts/*.ttf", "fonts/OFL.txt"]

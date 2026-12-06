@@ -4,6 +4,7 @@ from io import BytesIO, StringIO
 import struct
 from importlib.util import find_spec
 import os
+import re
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 import unittest
@@ -162,6 +163,18 @@ class APIContractTests(unittest.TestCase):
                             body = restarted.get(url + "/artifacts/" + sketch["artifact_id"])
                             self.assertEqual(200, body.status_code)
                             self.assertTrue(body.content.startswith(b"%PDF-"))
+                            from pypdf import PdfReader
+                            pages = PdfReader(BytesIO(body.content)).pages
+                            self.assertEqual(len(pages), 1)
+                            labels = {line.strip() for line in pages[0].extract_text().splitlines()}
+                            self.assertTrue({"Б", "В"} <= labels)
+                            self.assertIn("Ra 3,2" if code == "OP30" else "Ra 1,6", labels)
+                            # An A07 portrait sheet is a regression; form 7 is landscape A4.
+                            page_boxes = re.findall(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", body.content)
+                            self.assertTrue(page_boxes)
+                            for width, height in page_boxes:
+                                self.assertAlmostEqual(float(width) * 25.4 / 72, 297, places=2)
+                                self.assertAlmostEqual(float(height) * 25.4 / 72, 210, places=2)
                             operation_card = next(doc for doc in item["documents"] if doc["kind"] == "operation_card")
                             word = Document(BytesIO(restarted.get(url + "/artifacts/" + operation_card["artifact_id"]).content))
                             targets = [rel.target_ref for rel in word.part.rels.values() if rel.is_external]

@@ -1,5 +1,5 @@
 """Привязка карты эскизов к согласованной операции и требованиям A02."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from ..contracts import ExportInput, Feature, Operation, Requirement, Transition
@@ -24,6 +24,10 @@ class SketchPlan:
     features: tuple[Feature, ...]
     dimensions: tuple[SketchDimension, ...]
     surface_description: str
+    datums: tuple[Feature, ...] = ()
+    future_holes: tuple[Feature, ...] = ()
+    datum_labels: dict[str, str] = field(default_factory=dict)
+    surface_locations: dict[str, str] = field(default_factory=dict)
 
 
 _OPERATION_SURFACES = {
@@ -141,7 +145,8 @@ def _applies(code: str, requirement: Requirement) -> bool:
     return True
 
 
-def build_plan(request: ExportInput, operation: Operation, operation_name: str) -> SketchPlan:
+def build_plan(request: ExportInput, operation: Operation, operation_name: str, *,
+               axis_labels: tuple[str, str] | None = None, surface_locations: dict[str, str] | None = None) -> SketchPlan:
     if operation.operation_code not in _OPERATION_SURFACES:
         raise ValueError(f"Оформление операции {operation.number} не поддерживается.")
     if operation not in request.route.operations:
@@ -167,5 +172,22 @@ def build_plan(request: ExportInput, operation: Operation, operation_name: str) 
     positions = {key: index for index, key in enumerate(operation.feature_ids)}
     order = {role: index for index, role in enumerate(_ROLE_ORDER)}
     dimensions.sort(key=lambda d: (positions[d.requirement.feature_id], order.get(d.role, len(order))))
+    datum_ids = {datum for d in dimensions for datum in d.requirement.datum_ids}
+    datums = tuple(by_id[key] for key in sorted(datum_ids) if key in by_id)
+    labels = {}
+    for datum in datums:
+        if axis_labels and datum.axis:
+            for i, label in enumerate(axis_labels):
+                if abs(datum.axis[i]) > .999 and any(
+                    d.role == ("x", "y")[i] and d.requirement.datum_ids == (datum.feature_id,) for d in dimensions
+                ):
+                    labels[datum.feature_id] = label
+    operations = request.route.operations
+    index = operations.index(operation)
+    existing = {key for op in operations[:index+1] for key in op.feature_ids}
+    drilled_later = {key for op in operations[index+1:] if op.operation_code in {"OP40", "OP50"} for key in op.feature_ids}
+    future = tuple(f for f in by_id.values() if f.feature_id in drilled_later - existing and
+                   f.kind == "Сквозное отверстие" and f.through and f.diameter_mm and f.depth_mm)
     return SketchPlan(request.context.part_id, request.context.revision, operation, operation_name,
-                      transitions, features, tuple(dimensions), _OPERATION_SURFACES[operation.operation_code])
+                      transitions, features, tuple(dimensions), _OPERATION_SURFACES[operation.operation_code],
+                      datums, future, labels, surface_locations or {})

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -9,6 +11,7 @@ from typing import TYPE_CHECKING
 from ..contracts import DocumentRef, ExportInput, Issue, Operation, SourceRef
 from ..runtime import RunFiles
 from ._cards import operation_file_prefixes
+from ._geometry_requirements import read_requirements
 from ._sketch_plan import SketchPlan, build_plan, select_operations
 
 if TYPE_CHECKING:
@@ -17,6 +20,22 @@ if TYPE_CHECKING:
 
 
 log = logging.getLogger(__name__)
+
+
+def _drawing_axis_labels(files: RunFiles) -> tuple[str, str] | None:
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    if "A01_PDF" not in files.manifest.files:
+        return None
+    document = files.read("A01_PDF")
+    try:
+        lines = " ".join(page.extract_text() or "" for page in PdfReader(BytesIO(document)).pages)
+    except (PyPdfError, ValueError, OSError):
+        return None
+    matches = set(re.findall(r"Координаты\s+X\s+и\s+Y\s+отсчитывать\s+от\s+баз\s+"
+                             r"([А-ЯA-Z])\s+и\s+([А-ЯA-Z])\s+соответственно", lines))
+    return matches.pop() if len(matches) == 1 else None
 
 
 def _views(plan: SketchPlan, model: SketchGeometry) -> tuple[SheetView, ...]:
@@ -32,17 +51,18 @@ def _views(plan: SketchPlan, model: SketchGeometry) -> tuple[SheetView, ...]:
     plan_frame = ViewFrame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, -1.0 if from_below else 1.0, 0.0))
     cut_frame = ViewFrame((0.0, cut_y, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
     locators = tuple(feature.source.locator for feature in plan.features)
-    projection = model.projection(plan_frame, locators)
-    section = model.section(cut_frame, locators)
+    workpiece = model.before_drilling(plan.future_holes)
+    projection = model.projection(plan_frame, locators, workpiece=workpiece)
+    section = model.section(cut_frame, locators, workpiece=workpiece)
     if not projection.paths or not section.paths or not (projection.highlighted or section.highlighted):
         raise ValueError("На эскизе не удалось отобразить обрабатываемые поверхности из A01.")
     cut = (plan_frame.project((minimum[0], cut_y, 0.0)), plan_frame.project((maximum[0], cut_y, 0.0)))
     return (SheetView("Вид снизу" if from_below else "Вид сверху", projection, cut=cut),
-            SheetView("Сечение А–А", section))
+            SheetView("А—А", section))
 
 
 def write_sketches(request: ExportInput, files: RunFiles,
-                   operation_names: dict[str, str], template: bytes) -> tuple[tuple[DocumentRef, ...], tuple[Issue, ...]]:
+                   operation_names: dict[str, str]) -> tuple[tuple[DocumentRef, ...], tuple[Issue, ...]]:
     documents, issues = [], []
     options = files.sketch_operations
 
@@ -67,17 +87,15 @@ def write_sketches(request: ExportInput, files: RunFiles,
 
     try:
         from ._sketch_geometry import SketchGeometry
-        from ._sketch_sheet import read_sheet_form, write_sheet
+        from ._sketch_sheet import write_sheet
     except ImportError:
         warn("SKETCH_DEPENDENCIES_MISSING", "Для выпуска КЭ установите зависимости worker[sketch].")
         return (), tuple(issues)
     try:
-        form = read_sheet_form(template)
-    except ValueError as exc:
-        warn("SKETCH_FORM_INVALID", str(exc))
-        return (), tuple(issues)
-    try:
         model = SketchGeometry(files.read("A01"))
+        axis_labels = _drawing_axis_labels(files)
+        surface_locations = {row.requirement.requirement_id: row.locator
+                             for row in read_requirements(files, "A02", request.context.part_id)}
     except Exception as exc:
         log.exception("Не удалось прочитать STEP для выпуска КЭ")
         message = str(exc) if isinstance(exc, (ValueError, OSError)) else "Ошибка геометрического ядра при чтении STEP."
@@ -91,8 +109,10 @@ def write_sketches(request: ExportInput, files: RunFiles,
             artifact = f"sketch-{prefix.removeprefix('op-')}.pdf"
             temporary = Path(stage) / artifact
             try:
-                plan = build_plan(request, operation, operation_names[operation.operation_code])
-                write_sheet(temporary, form=form, plan=plan, views=_views(plan, model), operation_card=f"{prefix}.docx")
+                plan = build_plan(request, operation, operation_names[operation.operation_code],
+                                  axis_labels=axis_labels, surface_locations=surface_locations)
+                write_sheet(temporary, plan=plan, views=_views(plan, model),
+                            part_name=files.manifest.job.drawing_name, operation_card=f"{prefix}.docx")
                 temporary.replace(files.output_dir / artifact)
             except Exception as exc:
                 log.exception("Не удалось оформить КЭ для операции %s", operation.number)

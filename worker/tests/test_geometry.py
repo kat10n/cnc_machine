@@ -19,7 +19,7 @@ from docx import Document
 
 from cnc_team import agents
 from cnc_team.__main__ import main, read_run
-from cnc_team.contracts import ExportOutput, GeometryOutput, RouteInput, RunContext
+from cnc_team.contracts import ExportInput, ExportOutput, GeometryOutput, RouteInput, RunContext
 from cnc_team.intake import DatasetManifest, ManifestFile, ProductionAssignment, build_manifest, dataset_digest
 from cnc_team.pipeline import run_pipeline
 from cnc_team.runtime import RunFiles, initial_requests
@@ -67,6 +67,25 @@ class GeometryTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
             writer.writeheader()
             writer.writerows(rows)
+
+    @unittest.skipUnless(find_spec("reportlab"), "Нужны зависимости для выпуска КЭ.")
+    def test_operation_view_before_and_after_hole_drilling(self):
+        from cnc_team.agents._sketch_geometry import SketchGeometry
+        from cnc_team.agents._sketch_plan import build_plan, select_operations
+        from cnc_team.agents._sketches import _views
+
+        request = ExportInput.model_validate_json((EXAMPLE.parent / "np04/05-export-in.json").read_bytes())
+        request = request.model_copy(update={"geometry": self.read_geometry(self.data)})
+        model = SketchGeometry((self.data / self.manifest.files["A01"].path).read_bytes())
+        for op in select_operations(request):
+            with self.subTest(operation=op.number):
+                plan = build_plan(request, op, op.operation_code)
+                top, section = _views(plan, model)
+                closed_curves = [line for line in top.geometry.paths if len(line) > 10
+                                 and all(abs(a-b) < .01 for a, b in zip(line[0], line[-1]))]
+                self.assertEqual(len(closed_curves), 0 if op.operation_code == "OP30" else 4)
+                self.assertTrue(top.geometry.highlighted)
+                self.assertTrue(section.geometry.material)
 
     def test_raw_step_and_a02_reach_the_four_printed_control_rows(self):
         request = initial_requests(self.context, self.manifest)[1]

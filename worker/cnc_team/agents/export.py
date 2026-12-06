@@ -65,7 +65,7 @@ def run(request: ExportInput, *, files: RunFiles) -> ExportOutput:
     sketches, sketch_issues = (), ()
     if files.sketch_operations != ():
         from ._sketches import write_sketches
-        sketches, sketch_issues = write_sketches(request, files, names, forms)
+        sketches, sketch_issues = write_sketches(request, files, names)
 
     try:
         documents = write_cards(request, forms, files.output_dir,

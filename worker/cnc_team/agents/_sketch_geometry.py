@@ -1,11 +1,14 @@
 """Проекции и сечения STEP на CPU через Open CASCADE."""
 from dataclasses import dataclass
-from math import dist
+from math import dist, isclose, pi
 import re
 
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Defeaturing, BRepAlgoAPI_Section
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_CurveType
 from OCP.HLRAlgo import HLRAlgo_Projector
@@ -138,9 +141,34 @@ class SketchGeometry:
                 builder.Add(faces, face)
         return faces
 
-    def projection(self, frame: ViewFrame, face_locators: tuple[str, ...] = ()) -> SketchView:
+    def before_drilling(self, holes):
+        if not holes:
+            return self.solid.shape
+        removal = BRepAlgoAPI_Defeaturing()
+        removal.SetShape(self.solid.shape)
+        faces = dict(self.solid.topological_faces)
+        expected_gain = 0.0
+        for hole in holes:
+            face = faces.get(hole.source.locator)
+            if face is None:
+                raise ValueError(f"Не удалось восстановить заготовку до сверления {hole.feature_id}.")
+            removal.AddFaceToRemove(face)
+            expected_gain += pi * (hole.diameter_mm / 2) ** 2 * hole.depth_mm
+        removal.Build()
+        if not removal.IsDone() or not all(removal.IsDeleted(faces[h.source.locator]) for h in holes):
+            raise ValueError("Не удалось восстановить тело до сверления по маршруту.")
+        result = removal.Shape()
+        before, after = GProp_GProps(), GProp_GProps()
+        BRepGProp.VolumeProperties_s(self.solid.shape, before)
+        BRepGProp.VolumeProperties_s(result, after)
+        if (not BRepCheck_Analyzer(result).IsValid() or
+                not isclose(after.Mass() - before.Mass(), expected_gain, rel_tol=1e-6, abs_tol=.001)):
+            raise ValueError("Объём восстановленной заготовки расходится с геометрией сквозных отверстий.")
+        return result
+
+    def projection(self, frame: ViewFrame, face_locators: tuple[str, ...] = (), *, workpiece=None) -> SketchView:
         algo = HLRBRep_Algo()
-        algo.Add(self.solid.shape)
+        algo.Add(self.solid.shape if workpiece is None else workpiece)
         algo.Projector(HLRAlgo_Projector(gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*frame.normal), gp_Dir(*frame.u))))
         algo.Update()
         algo.Hide()
@@ -155,8 +183,9 @@ class SketchGeometry:
         targets = _paths(self._target_faces(face_locators), frame.project)
         return SketchView(paths, _visible_targets(paths, targets), (), frame)
 
-    def section(self, frame: ViewFrame, face_locators: tuple[str, ...] = ()) -> SketchView:
-        paths = _paths(_section(self.solid.shape, frame), frame.project)
+    def section(self, frame: ViewFrame, face_locators: tuple[str, ...] = (), *, workpiece=None) -> SketchView:
+        shape = self.solid.shape if workpiece is None else workpiece
+        paths = _paths(_section(shape, frame), frame.project)
         faces = self._target_faces(face_locators)
         targets = _paths(_section(faces, frame), frame.project) if faces.NbChildren() else ()
         return SketchView(paths, _visible_targets(paths, targets), _loops(paths), frame)
