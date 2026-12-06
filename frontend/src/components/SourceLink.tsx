@@ -1,3 +1,4 @@
+import { FileLink } from './FilePreview';
 import { sourceUrl } from '../api/client';
 import type { SourceRef } from '../api/types';
 import { IconLink } from './Icons';
@@ -8,18 +9,16 @@ import { IconLink } from './Icons';
  */
 export function SourceLink({ runId, source }: { runId: string; source: SourceRef }) {
   return (
-    <a
+    <FileLink
       className="source-link"
       href={sourceUrl(runId, source.file_id)}
-      target="_blank"
-      rel="noreferrer"
       title={`Открыть ${source.file_id} · ${source.locator}`}
     >
       <IconLink size={11} />
       {source.file_id}
       <span className="muted">·</span>
       {source.locator}
-    </a>
+    </FileLink>
   );
 }
 

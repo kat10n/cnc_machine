@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { FilePreviewProvider } from './components/FilePreview';
 import { App } from './App';
 import './styles/tokens.css';
 import './styles/app.css';
@@ -10,6 +11,6 @@ if (!container) throw new Error('Не найден корневой элемен
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <FilePreviewProvider><App /></FilePreviewProvider>
   </StrictMode>,
 );

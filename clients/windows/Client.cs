@@ -154,9 +154,9 @@ internal sealed class Workbench : Form
                 ConfigureWebView(web.CoreWebView2);
             }
             node = candidate;
+            selected = choice;
             web.CoreWebView2.Navigate(node.AbsoluteUri);
             web.Visible = true;
-            selected = choice;
             File.WriteAllLines(connectionFile, new[] { installed.Key, choice.Mode, choice.Server });
             ShowStatus(choice.Local ? "Локальные службы Windows" : "Сервер · " + node.Authority, false);
             return null;
@@ -210,7 +210,13 @@ internal sealed class Workbench : Form
         web.ZoomFactor = 1;
         core.Settings.AreHostObjectsAllowed = false;
         core.Settings.IsWebMessageEnabled = false;
-        core.NavigationStarting += (sender, args) => { args.Cancel = !IsNodeUrl(args.Uri); };
+        ulong workspaceNavigation = 0;
+        core.NavigationStarting += (sender, args) =>
+        {
+            args.Cancel = !IsNodeUrl(args.Uri);
+            if (!args.Cancel && new Uri(args.Uri).AbsolutePath == node.AbsolutePath)
+                workspaceNavigation = args.NavigationId;
+        };
         core.NewWindowRequested += (sender, args) =>
         {
             args.Handled = true;
@@ -218,7 +224,10 @@ internal sealed class Workbench : Form
         };
         core.NavigationCompleted += (sender, args) =>
         {
-            if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            if (args.NavigationId != workspaceNavigation) return;
+            if (args.IsSuccess)
+                ShowStatus(selected.Local ? "Локальные службы Windows" : "Сервер · " + node.Authority, false);
+            else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 ShowStatus("WebUI не загрузилась. Повторите подключение к узлу.", true);
         };
     }
